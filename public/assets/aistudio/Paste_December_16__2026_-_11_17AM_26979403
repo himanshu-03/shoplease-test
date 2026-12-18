@@ -1,0 +1,457 @@
+# REQUIREMENTS.md: Rent Agreement App (full plan)
+
+Status: DRAFT v1 (2026-12-16). Written at the end of the proof of concept.
+Rule: change this file with small edits. Record changes in PROGRESS_LOG.md and PROJECT.md section 7.
+Priority tags: **P1** = MVP (must have), **P2** = next release, **P3** = later / nice to have.
+
+---
+
+## 1. Purpose and scope
+
+### 1.1 Problem
+A commercial building owner rents shops to tenants who change often. Each new tenant needs a lease deed and, often, a furniture hire agreement. Today these are edited by hand in Word: the same details are typed twice, errors creep in (copy-paste leftovers, typos), and there is no single place to see who is in which shop, when agreements end, or when rent should increase.
+
+### 1.2 Goal
+A free, phone-first app where the owner:
+1. Keeps the building, shops, and tenants in one place.
+2. Creates a complete agreement bundle (lease + furniture hire) in a few taps by answering only the blanks.
+3. Gets a clean PDF to share or print.
+4. Sees expiring agreements, rent escalations, and vacant shops at a glance.
+
+### 1.3 Out of scope (state this to the client)
+- E-stamping, stamp paper purchase, and agreement registration. The app produces a DRAFT PDF; stamp duty and registration follow local law and the client's lawyer.
+- Legal advice. Template wording must be approved by the client's lawyer.
+- Online rent collection / payment gateway (costs money, adds compliance).
+- Real-time chat, accounting software replacement, GST filing.
+
+### 1.4 Hard constraints
+- **Everything free and self-sustained.** No paid service in the base product. Optional paid items are listed in section 15 and need the client's explicit choice.
+- **Phone first**, works on Android and iPhone.
+- **Works with poor internet** (offline-tolerant).
+- **Sensitive personal data** (Aadhaar, PAN, addresses): minimise, mask, protect.
+
+---
+
+## 2. Users and roles
+
+| Role | Who | Can do |
+|---|---|---|
+| **Admin** | Building owner (and anyone they trust fully) | Everything: settings, templates, delete, approve users, backups |
+| **User** | Helper, manager, family member | Create and edit shops, tenants, agreements; generate PDFs; view dashboard. Cannot delete, change templates/owner details, or manage the team |
+| **Viewer** (P3) | Accountant or auditor | Read only |
+| **Pending** | Signed up, not yet approved | Sees only a "waiting for approval" screen |
+
+Rules:
+- New accounts always start as Pending. Admin approves and chooses the role.
+- At least one admin must always exist.
+- Permissions are enforced by Firestore Rules, not only by hiding buttons.
+
+---
+
+## 3. What the two sample agreements tell us
+
+The two samples are ONE deal signed by the same parties on the same day for the same shop:
+1. **Lease Deed** (shop rented for a business).
+2. **Agreement for Hire** (furniture and fittings rented along with the shop).
+
+Do NOT commit the sample files to the repo (they hold real IDs).
+
+### 3.1 Data that appears in both (enter once)
+- **Owner (lessor):** name, father's name, age, occupation, Aadhaar, PAN, address. Saved once in Settings.
+- **Tenant:** a firm "represented by" a person. Firm name and type, representative's name, father's name, age, ID numbers, address.
+- **Premises:** municipal number, building name, floor, built-up area, locality, boundaries (north, south, east, west).
+- **Dates:** execution date and place, start date, term in years, end date.
+- **Money:** monthly rent, due day (5th), escalation (15% every 2 years), security deposit and payment mode, hire charges, hire escalation.
+- **Rules:** notice period (2 months), yearly tax contribution (one month's rent), GST clause, permitted use of the shop.
+- **Furniture schedule:** list of items with quantity.
+- **Witnesses:** two witnesses with name and address.
+
+### 3.2 Problems found in the samples (templates must fix these)
+- Leftover text from another business (a "boutique" clause) inside a water-technology lease.
+- Repeated typos in the locality name; "LESSOR" and "LESSORS" used inconsistently.
+- Escalation wording differs between the lease and the hire agreement (15% "every two years after the lease period" vs 15% "after two years").
+- The closing line of the lease refers to the hire agreement.
+Action: lawyer reviews the final template text; the app removes copy-paste errors by generating both documents from one set of answers.
+
+---
+
+## 4. Functional requirements
+
+### 4.1 Authentication and team (AUTH)
+| ID | Requirement | Pri |
+|---|---|---|
+| AUTH-01 | Sign up with email and password | P1 |
+| AUTH-02 | Log in, log out, stay signed in on the device | P1 |
+| AUTH-03 | Forgot password by email reset link | P1 |
+| AUTH-04 | Show/hide password, clear error messages (wrong password, no internet, too many attempts) | P1 |
+| AUTH-05 | New signups wait for admin approval (Pending screen updates itself on approval) | P1 |
+| AUTH-06 | Admin approves a request as Admin or User, or rejects it | P1 |
+| AUTH-07 | Admin lists members, changes role, removes member (cannot change own role or remove self) | P1 |
+| AUTH-08 | Send verification email on signup | P2 |
+| AUTH-09 | Change password and change email inside the app | P2 |
+| AUTH-10 | App lock with a PIN on top of login (shared phone safety) | P2 |
+| AUTH-11 | Biometric unlock (Capacitor plugin, Android) | P3 |
+| AUTH-12 | Viewer role | P3 |
+
+### 4.2 Owner and building settings (SET)
+| ID | Requirement | Pri |
+|---|---|---|
+| SET-01 | Owner profile saved once: name, father's name, age, occupation, address, ID numbers | P1 |
+| SET-02 | Building profile: name, address, number of floors | P1 |
+| SET-03 | Defaults: rent due day, notice period, escalation percent and interval, GST on/off | P1 |
+| SET-04 | Logo and letterhead text for PDFs | P2 |
+| SET-05 | Theme: light, dark, system; text size | P2 |
+| SET-06 | Language: English first; regional language labels later | P3 |
+
+### 4.3 Shops (SHOP)
+| ID | Requirement | Pri |
+|---|---|---|
+| SHOP-01 | Create, edit shops: number, floor, municipal number, built-up area, locality, boundaries (N/S/E/W) | P1 |
+| SHOP-02 | Default rent and deposit per shop | P1 |
+| SHOP-03 | Status: Vacant, Occupied, Under renewal (computed from agreements, not typed) | P1 |
+| SHOP-04 | Shop screen shows current tenant, current agreement, and full history | P1 |
+| SHOP-05 | Shop grid with colours (green occupied, grey vacant, amber expiring soon) | P1 |
+| SHOP-06 | Photos of the shop | P3 |
+| SHOP-07 | Import shops from CSV | P3 |
+
+### 4.4 Tenants (TEN)
+| ID | Requirement | Pri |
+|---|---|---|
+| TEN-01 | Tenant types: Individual, Proprietorship, Partnership firm, Company. Form fields change by type | P1 |
+| TEN-02 | Capture firm/person details, representative details, address, phone, email | P1 |
+| TEN-03 | ID numbers are masked in lists (last 4 characters only); full number only on the tenant detail screen | P1 |
+| TEN-04 | Tenant history: every agreement and shop they held | P1 |
+| TEN-05 | Search by name, shop, phone | P1 |
+| TEN-06 | ID photo upload with compression (see risk R-04: storage may cost money) | P3 |
+
+### 4.5 Agreements (AGR), the core feature
+**New Agreement wizard**
+1. Pick shop (details and defaults fill in).
+2. Pick or add tenant (type-aware form).
+3. Terms: start date, years, rent, deposit, payment mode, notice, use of shop.
+4. Add-ons as switches: furniture hire (with item schedule), yearly tax month, GST clause, custom clause.
+5. Review: live preview, missing blanks highlighted.
+6. Sign and output: signatures, witnesses, PDF bundle.
+
+| ID | Requirement | Pri |
+|---|---|---|
+| AGR-01 | Wizard as above, saving a Draft at any step so nothing is lost | P1 |
+| AGR-02 | Ask each fact once; fill every document in the bundle from the same answers | P1 |
+| AGR-03 | Validation: required fields, number and date formats, end date after start date, deposit and rent greater than zero | P1 |
+| AGR-04 | Calculated fields: end date, rent and deposit in words (Indian numbering: lakh, crore), escalation schedule | P1 |
+| AGR-05 | Escalation table: rent for each year of the lease and the hire charges | P1 |
+| AGR-06 | Live preview with unfilled blanks highlighted | P1 |
+| AGR-07 | Status lifecycle: Draft, Active, Expiring (within 60 days), Ended, Terminated | P1 |
+| AGR-08 | Renew in one tap: copy previous agreement, move dates forward, apply escalation | P1 |
+| AGR-09 | Terminate or end early with a termination date and reason | P2 |
+| AGR-10 | Duplicate an agreement as a starting point | P2 |
+| AGR-11 | Multiple tenants or co-lessors on one agreement | P3 |
+| AGR-12 | Attach scanned signed copy to the agreement | P3 |
+| AGR-13 | Locked after Active: edits create a new version, old version kept | P2 |
+
+### 4.6 Templates (TPL)
+| ID | Requirement | Pri |
+|---|---|---|
+| TPL-01 | Template text with placeholders like `{{tenant_name}}` and optional clause blocks | P1 |
+| TPL-02 | Built-in templates: Lease Deed, Furniture Hire Agreement | P1 |
+| TPL-03 | Conditional clauses driven by switches (furniture, GST, tax month) | P1 |
+| TPL-04 | Template editor for admin with placeholder list and preview | P2 |
+| TPL-05 | Template version number stored on every agreement (which wording was used) | P1 |
+| TPL-06 | More templates: Renewal, Termination, Rent Receipt, Notice to Vacate | P2 |
+| TPL-07 | "Lawyer approved" flag and date on each template | P2 |
+| TPL-08 | Placeholder safety: unknown placeholders are flagged before saving | P2 |
+
+### 4.7 PDF and sharing (PDF)
+| ID | Requirement | Pri |
+|---|---|---|
+| PDF-01 | Generate A4 PDF on the device (jsPDF or pdf-lib), no server | P1 |
+| PDF-02 | One tap makes the whole bundle (lease + hire) | P1 |
+| PDF-03 | Page numbers, "Page x of y", signature block and two witness blocks | P1 |
+| PDF-04 | Good file names, e.g. `Lease_Shop12_TenantName_2026-12-16.pdf` | P1 |
+| PDF-05 | Share through the phone's share sheet (WhatsApp, email), print, save | P1 |
+| PDF-06 | Letterhead and logo | P2 |
+| PDF-07 | Digital signature pad: owner and tenant draw signatures that embed in the PDF | P2 |
+| PDF-08 | Unicode text support for regional languages in PDFs (needs an embedded font) | P3 |
+| PDF-09 | "DRAFT" watermark until the agreement is marked Active | P2 |
+
+### 4.8 Dashboard and reminders (DASH)
+| ID | Requirement | Pri |
+|---|---|---|
+| DASH-01 | Opening page: summary cards (Occupied, Vacant, Expiring in 60 days, Rent due this month) | P1 |
+| DASH-02 | "Needs attention" list: agreements ending soon, escalations due, overdue rent | P1 |
+| DASH-03 | Prominent **+ New agreement** button | P1 |
+| DASH-04 | Shop grid on the home page | P1 |
+| DASH-05 | In-app reminder badges computed when the app opens | P1 |
+| DASH-06 | Local notifications on Android for expiry and escalation (Capacitor Local Notifications, free) | P2 |
+| DASH-07 | Calendar view of key dates | P3 |
+
+Note: scheduled push or email reminders from a server need Cloud Functions, which require a paid Firebase plan. The free approach is local, on-device reminders.
+
+### 4.9 Rent tracking and receipts (RENT)
+| ID | Requirement | Pri |
+|---|---|---|
+| RENT-01 | Monthly rent ledger per agreement (expected vs received) | P2 |
+| RENT-02 | Mark paid, partial payment, payment mode, date, reference | P2 |
+| RENT-03 | Receipt PDF per payment | P2 |
+| RENT-04 | Outstanding report by shop and by tenant | P2 |
+| RENT-05 | Deposit tracking and refund settlement (deductions, balance) | P3 |
+| RENT-06 | Maintenance or tax contribution tracking | P3 |
+
+### 4.10 Data safety, backup, export (DATA)
+| ID | Requirement | Pri |
+|---|---|---|
+| DATA-01 | Firestore is the shared source of truth | P1 |
+| DATA-02 | Offline cache: the app opens and shows data without internet; writes sync when back online | P1 |
+| DATA-03 | Admin one-tap backup: export everything to a JSON file the owner saves in iCloud or Drive | P1 |
+| DATA-04 | Restore from a backup file | P2 |
+| DATA-05 | CSV export of shops, tenants, agreements, payments | P2 |
+| DATA-06 | Audit trail: who created, edited, approved, or deleted what and when | P2 |
+| DATA-07 | Soft delete (trash for 30 days) before permanent delete | P2 |
+| DATA-08 | Optional encryption of backup files with a password | P3 |
+| DATA-09 | Weekly backup reminder | P2 |
+
+### 4.11 Search and reports (SRCH)
+| ID | Requirement | Pri |
+|---|---|---|
+| SRCH-01 | Search agreements by tenant, shop, status | P1 |
+| SRCH-02 | Filters: Active, Expiring, Ended | P1 |
+| SRCH-03 | Report: occupancy and vacancy | P2 |
+| SRCH-04 | Report: rent roll (all current rents) and expected annual income | P2 |
+
+### 4.12 Accessibility and usability (UX)
+| ID | Requirement | Pri |
+|---|---|---|
+| UX-01 | Tap targets at least 44 px; readable font sizes; sensible tab order | P1 |
+| UX-02 | Every input has a visible label and error text; screen-reader labels | P1 |
+| UX-03 | Light and dark mode; good contrast | P1 |
+| UX-04 | Three taps from opening the app to starting a new agreement | P1 |
+| UX-05 | Loading, empty, and error states on every screen | P1 |
+| UX-06 | Large-text option and high-contrast option | P2 |
+| UX-07 | Confirmation before destructive actions | P1 |
+
+---
+
+## 5. Non-functional requirements
+
+| Area | Requirement |
+|---|---|
+| Cost | $0 to run within free tiers. Capacity check: a single building generates a few hundred reads and a few dozen writes a day against Firestore free limits of tens of thousands (verify on the official pricing page before launch) |
+| Platforms | Android 8+ (via Capacitor APK) and iPhone Safari PWA (iOS 16+ suggested); latest Chrome and Safari on desktop |
+| Offline | Reads from cache; queued writes; visible "offline / syncing" indicator |
+| Performance | Home screen usable within 2 seconds on a mid-range phone; PDF bundle in under 5 seconds |
+| Security | Firestore Rules enforce roles; no public data; masked IDs; HTTPS only; no secrets in the repo |
+| Privacy | Collect only what the agreement needs; do not store full Aadhaar unless required; check India's data protection law (DPDP Act) and Aadhaar-handling rules with the client's lawyer |
+| Reliability | Backups, soft delete, conflict handling for two simultaneous editors |
+| Maintainability | Plain JavaScript modules, one file per screen, comments, project notes (this file set) |
+| Upgrade path | Data model supports more than one building (section 7) |
+
+---
+
+## 6. Architecture (all free)
+
+```
+ Phone / Browser
+   |  HTML + CSS + JS (PWA)        <- hosted on GitHub Pages (public repo, /docs)
+   |  Capacitor wrapper            <- Android APK built in Android Studio
+   |  jsPDF / pdf-lib              <- PDFs made on the device
+   |  Firestore offline cache      <- works without internet
+   v
+ Firebase (Spark plan)
+   Auth (email/password)           <- logins
+   Firestore                       <- shared data + security rules
+ GitHub                            <- source code, releases (APK files), project notes
+```
+
+- Admin and role checks live in Firestore Rules.
+- Reminders run on the device (no server).
+- File storage (ID photos, scans) is optional because Firebase Storage's free availability must be verified.
+- Fallback if Firebase limits change: Supabase free tier, or phone-only mode with backup files.
+
+### 6.1 Folder layout
+```
+hello-app/
+  docs/                 web app (served by Pages and read by Capacitor)
+    index.html
+    css/  js/  templates/
+  android/              generated by Capacitor
+  firestore.rules       security rules (committed)
+  PROJECT.md  AI_RULES.md  PROGRESS_LOG.md  REQUIREMENTS.md
+```
+
+---
+
+## 7. Data model (Firestore)
+
+Decision to confirm: scope all data under a building so one app can serve several owners later.
+
+```
+buildings/{buildingId}
+  name, address, ownerProfile{...}, defaults{dueDay, noticeDays, escalationPct, escalationYears, gst}
+  members/{uid}        {email, role, approvedAt, approvedBy}
+  requests/{uid}       {email, createdAt}
+  shops/{shopId}       {number, floor, municipalNo, areaSqft, locality, boundaries{n,s,e,w}, defaultRent, defaultDeposit}
+  tenants/{tenantId}   {type, name, rep{name, fatherName, age, idMasked, idFull}, address, phone, email}
+  agreements/{agreementId}
+     {shopId, tenantId, status, templateVersion, startDate, termYears, endDate,
+      rent, rentInWords, deposit, depositMode, dueDay, noticeDays, escalationPct, escalationYears,
+      addons{furniture, taxMonth, gst, custom}, furnitureItems[], witnesses[2],
+      createdBy, createdAt, updatedBy, updatedAt, version, renewedFrom}
+  payments/{paymentId} {agreementId, month, due, received, date, mode, ref}   (P2)
+  templates/{templateId} {name, version, text, approved, approvedOn}           (P2)
+  audit/{eventId}       {who, action, target, at}                              (P2)
+```
+
+Notes:
+- Keep full ID numbers in a separate field readable only on the detail screen; consider not storing them at all.
+- Dates stored as ISO strings; money as whole rupees (integers).
+- Status is derived from dates where possible (Expiring = end date within 60 days).
+
+### 7.1 Security rules approach
+- Helper functions: `signedIn()`, `isMember(buildingId)`, `isAdmin(buildingId)`.
+- Members: read own record; admin reads and writes all.
+- Requests: create own; admin reads and deletes.
+- Data collections: members read, create and update; admin delete; payments and templates follow the same pattern.
+- Test every rule in the Rules Playground (admin, user, stranger) before real data is entered.
+
+---
+
+## 8. Screens and navigation
+
+Bottom tabs: **Home, Shops, Tenants, Agreements, Settings**.
+
+| Screen | Contents |
+|---|---|
+| Login / Sign up / Forgot password | As in the login demo |
+| Waiting for approval | Auto-updates when approved |
+| **Home (opening page)** | Building name, **+ New agreement**, four summary cards, "Needs attention" list, shop grid |
+| Shops | Grid and list, filter by status; shop detail with history |
+| Tenants | List with search; tenant detail with agreement history and masked IDs |
+| Agreements | List with filters; agreement detail with documents, status, actions (renew, terminate, duplicate) |
+| New agreement wizard | 6 steps with progress bar and draft save |
+| PDF preview | Preview, share, print, save |
+| Payments (P2) | Ledger per agreement, outstanding list |
+| Settings | Owner profile, building, defaults, templates (P2), team, backup and restore, theme, language, lock |
+| Team (admin) | Pending requests, members, roles |
+
+---
+
+## 9. Key user flows
+
+**New agreement:** Home > + New agreement > pick shop > pick or add tenant > terms > add-ons > review > sign > PDF bundle > shop turns Occupied > reminders set.
+
+**Renew:** Agreement detail > Renew > dates move forward, rent escalates per rule > review > new agreement Active, old one Ended.
+
+**Onboard a helper:** Helper signs up > Waiting screen > admin sees request live > Approve as User > helper's screen opens the app.
+
+**Backup:** Settings > Backup > file saved to iCloud/Drive > restore tested on a second device.
+
+---
+
+## 10. Phased roadmap
+
+| Phase | Goal | Main deliverables | Done when |
+|---|---|---|---|
+| **0. POC** (now) | Prove the toolchain | Hello App on Android phone; Firebase login demo with roles; project notes | Two-device test passes (login, approval, shared data, role limits) |
+| **1. Clickable prototype** | Agree the design with the client | Dummy-data screens: Home, Shops, New agreement wizard, PDF preview; sample templates | Client confirms the flow and the template fields |
+| **2. MVP (all P1)** | A usable app | Auth, settings, shops, tenants, agreement wizard, calculations, templates, PDF bundle, dashboard, search, backup export, offline cache, Firestore rules | Owner can create a real agreement bundle start to finish on their own phone |
+| **3. Release 2 (P2)** | Daily-use features | Rent ledger and receipts, signature pad, reminders (local), template editor, restore, CSV, audit, soft delete, app lock | Owner runs a month of rent tracking inside the app |
+| **4. Release 3 (P3)** | Polish and scale | Viewer role, biometrics, regional language, deposit settlement, shop photos, ID photo upload (if free), multi-building | Based on client feedback |
+
+Process for each phase: ask for a plan, build in small steps, test on real devices, append to PROGRESS_LOG.md, tag the release in Git.
+
+---
+
+## 11. Testing plan
+
+- **Rules testing:** Firebase Rules Playground for admin, user, pending, and stranger on every collection; Emulator Suite locally.
+- **Functional tests:** a checklist per requirement ID (create, edit, delete, validate, calculate).
+- **Calculation tests:** rent in words (for example 1,25,000 and 10,00,000), end dates (leap years, month ends), escalation tables.
+- **PDF tests:** long text across pages, special characters, signature blocks not splitting across pages.
+- **Devices:** one real Android phone over USB, one iPhone via Safari PWA, desktop Chrome. Always do a final check on real devices.
+- **Offline tests:** airplane mode create and edit, then reconnect and confirm sync.
+- **Two-user tests:** same agreement edited on two devices; stale edits are handled.
+- **Backup tests:** export, wipe test data, restore, compare.
+
+---
+
+## 12. Release and distribution
+
+- **Web (PWA):** `git push` updates GitHub Pages. Change the service-worker cache name each release so users get the new copy.
+- **Android:** raise `versionCode` and `versionName` in `android/app/build.gradle`, build a signed APK with the same keystore, share it through a GitHub Release or direct file. Back up the keystore in two places and never commit it.
+- **Google's developer verification** may apply to apps installed on certified Android devices; check the current rules and the free limited-distribution option before sharing widely.
+- **Play Store (optional):** needs a signed AAB, privacy policy page, data-safety forms, and, for new personal accounts, a closed test with 12 testers for 14 days (verify current rules).
+- **iPhone:** PWA from Safari is the free route. Native distribution needs the paid Apple account.
+- **Git:** one tag per release, for example `v1.0.0`.
+
+---
+
+## 13. Legal and compliance notes (confirm with a lawyer)
+
+- Leases above one year generally need stamp duty and registration under Indian law; the app creates the draft only.
+- Template text, escalation rules, and clauses must be approved by the client's lawyer.
+- Aadhaar and PAN: follow current rules for collecting, storing, and displaying them; mask by default.
+- Provide the owner with a short privacy policy (also needed for the Play Store).
+- Keep a record of which template version produced each agreement.
+
+---
+
+## 14. Risks and mitigations
+
+| ID | Risk | Mitigation |
+|---|---|---|
+| R-01 | Firebase free limits or rules change | Check pricing before launch; keep JSON export; Supabase as fallback |
+| R-02 | Data loss (phone lost, account problems) | Cloud data plus admin backups plus soft delete |
+| R-03 | Lost Android keystore | Two backups; never in Git |
+| R-04 | Firebase Storage may need a paid plan | Make photo upload P3; compress images; verify before building |
+| R-05 | iOS PWA limits (storage clearing, no easy native features) | Persistent storage request, backups, install to Home Screen, tell the client |
+| R-06 | Wrong or unlawful template text | Lawyer review; template version stored; DRAFT watermark |
+| R-07 | Personal data exposure | Rules, masking, minimal storage, no sample data in the public repo |
+| R-08 | Two people edit the same record | Version field, reload-and-merge prompt |
+| R-09 | Reminders missed because no server | On-device reminders and dashboard badges; tell the client the limit |
+| R-10 | Scope creep | Phase gates; anything new gets a priority tag first |
+
+---
+
+## 15. Cost summary
+
+| Item | Cost |
+|---|---|
+| VS Code, Git, Node, Android Studio, Capacitor | Free |
+| GitHub (public repo) and GitHub Pages | Free |
+| Firebase Spark (Auth, Firestore) | Free within limits (verify) |
+| PDF and signature libraries | Free |
+| Android APK sharing | Free |
+| **Optional:** Google Play account | $25 once |
+| **Optional:** Apple Developer for native iOS | $99 a year |
+| **Optional:** Firebase paid plan (functions, storage, email reminders) | Pay as you go; set budget alerts |
+| **Optional:** custom domain | Paid yearly |
+
+---
+
+## 16. Open questions (answers needed before Phase 2)
+
+1. Does the owner use an iPhone or an Android phone? (decides whether the APK is needed at all)
+2. One building only, or should it serve several owners (affects the data model)?
+3. Who are the users beyond the owner (how many helpers)?
+4. Final templates: who supplies the lawyer-approved text, and are there other agreement types?
+5. Are ID photos and scanned copies needed, and is the client open to a paid storage plan if free storage does not work?
+6. Which languages should the app and the PDFs support?
+7. Are rent tracking and receipts wanted in the first release or later?
+8. Should the full Aadhaar number be stored at all, or only the last four digits?
+9. Is Flutter worth revisiting for a store-listed native app? (revisit at the start of Phase 2)
+
+---
+
+## 17. Acceptance checklist for the MVP
+
+- [ ] Owner logs in, a helper signs up and is approved, roles behave as specified.
+- [ ] A stranger or pending user cannot read any data (verified in Rules Playground).
+- [ ] Owner profile and building saved once and reused.
+- [ ] Shops and tenants created with masked IDs.
+- [ ] New agreement wizard produces the lease and the furniture hire PDF from one set of answers.
+- [ ] Rent in words, end date, and escalation table are correct on test cases.
+- [ ] PDFs have page numbers, signature and witness blocks, and share/print correctly.
+- [ ] Dashboard shows occupied, vacant, expiring, and needs-attention items correctly.
+- [ ] App works offline for viewing and syncs after reconnecting.
+- [ ] Backup file exports; repo contains no secrets or sample personal data.
+- [ ] Runs on one Android phone, one iPhone (PWA), and desktop Chrome.
