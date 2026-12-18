@@ -352,12 +352,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         return true;
       } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Could not initialize Super Admin account in Firestore.';
+        const isOfflineErr =
+          msg.toLowerCase().includes('offline') ||
+          msg.toLowerCase().includes('unavailable') ||
+          msg.toLowerCase().includes('network');
+        if (!blocking && isOfflineErr) {
+          return true;
+        }
         try {
           localStorage.removeItem(bootstrapCacheKey);
         } catch {
           // Ignore storage errors
         }
-        const msg = err instanceof Error ? err.message : 'Could not initialize Super Admin account in Firestore.';
         if (!cancelled) {
           setBootstrapError(
             `${msg} [step: ${step}, uid: ${uid}, tokenEmail: ${String(tokenEmail ?? 'none')}, verified: ${String(tokenEmailVerified)}]`
