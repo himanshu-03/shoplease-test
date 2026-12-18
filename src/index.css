@@ -1,0 +1,398 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', 'Noto Sans Devanagari', 'Noto Sans Telugu', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', 'Noto Sans Devanagari', 'Noto Sans Telugu', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Hide native number input spinner arrows across all browsers & Android WebView */
+  input[type='number']::-webkit-outer-spin-button,
+  input[type='number']::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type='number'] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Soft Royal Indigo & Coral architectural backdrop */
+.app-backdrop {
+  background-color: #f6f7fc;
+  background-image:
+    radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.12) 0px, transparent 48%),
+    radial-gradient(at 100% 8%, rgba(244, 63, 94, 0.09) 0px, transparent 42%),
+    radial-gradient(at 50% 100%, rgba(79, 70, 229, 0.07) 0px, transparent 52%),
+    linear-gradient(to right, rgba(79, 70, 229, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(79, 70, 229, 0.03) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+}
+
+.dark .app-backdrop {
+  background-color: #090b16;
+  background-image:
+    radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.2) 0px, transparent 50%),
+    radial-gradient(at 100% 10%, rgba(244, 63, 94, 0.14) 0px, transparent 44%),
+    radial-gradient(at 50% 100%, rgba(67, 56, 202, 0.12) 0px, transparent 55%),
+    linear-gradient(to right, rgba(129, 140, 248, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(129, 140, 248, 0.035) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+}
+
+/* Hide all scrollbars globally while preserving scrollability */
+html,
+body,
+* {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Premium Compositor-Only Keyframes (opacity/transform without leaving ancestor transform trap) */
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes cardReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes backdropFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes modalPop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes drawerSlideIn {
+  from {
+    opacity: 0.4;
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes bannerDrop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0);
+  }
+}
+
+@keyframes floatCard {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0);
+  }
+}
+
+@keyframes subtleShake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-5px, 0, 0);
+  }
+  40% {
+    transform: translate3d(5px, 0, 0);
+  }
+  60% {
+    transform: translate3d(-3px, 0, 0);
+  }
+  80% {
+    transform: translate3d(3px, 0, 0);
+  }
+}
+
+@layer utilities {
+  /* Safe area padding for notched phones & edge-to-edge wrappers */
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .pt-safe-5 {
+    padding-top: calc(1.25rem + env(safe-area-inset-top, 0px));
+  }
+
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .px-safe {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  .px-safe-4 {
+    padding-left: calc(1rem + env(safe-area-inset-left, 0px));
+    padding-right: calc(1rem + env(safe-area-inset-right, 0px));
+  }
+
+  @media (min-width: 768px) {
+    .md-px-safe-8 {
+      padding-left: calc(2rem + env(safe-area-inset-left, 0px));
+      padding-right: calc(2rem + env(safe-area-inset-right, 0px));
+    }
+  }
+
+  .p-safe-4 {
+    padding-top: calc(1rem + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+    padding-left: calc(1rem + env(safe-area-inset-left, 0px));
+    padding-right: calc(1rem + env(safe-area-inset-right, 0px));
+  }
+
+  .p-safe-6 {
+    padding-top: calc(1.5rem + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+    padding-left: calc(1.5rem + env(safe-area-inset-left, 0px));
+    padding-right: calc(1.5rem + env(safe-area-inset-right, 0px));
+  }
+
+  .auth-hero-pad {
+    padding-top: calc(1.25rem + env(safe-area-inset-top, 0px));
+    padding-right: calc(1.25rem + env(safe-area-inset-right, 0px));
+    padding-bottom: 2.25rem;
+    padding-left: calc(1.25rem + env(safe-area-inset-left, 0px));
+  }
+
+  @media (min-width: 768px) {
+    .auth-hero-pad {
+      padding: 2rem;
+    }
+  }
+
+  /* Safe area padding preserving modal/footer bottom spacing */
+  .pb-safe-5 {
+    padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .pb-safe-6 {
+    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  @media (min-width: 640px) {
+    .sm-pb-safe-5 {
+      padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+    }
+
+    .sm-pb-safe-6 {
+      padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+    }
+  }
+
+  .modal-backdrop-safe {
+    padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  @media (min-width: 640px) {
+    .modal-backdrop-safe {
+      padding: calc(1.25rem + env(safe-area-inset-top, 0px))
+        calc(1.25rem + env(safe-area-inset-right, 0px))
+        calc(1.25rem + env(safe-area-inset-bottom, 0px))
+        calc(1.25rem + env(safe-area-inset-left, 0px));
+    }
+  }
+
+  .modal-sheet-h {
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 0.75rem);
+  }
+
+  @media (min-width: 640px) {
+    .modal-sheet-h {
+      max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 2.5rem);
+    }
+  }
+
+  .animate-page-enter {
+    animation: pageEnter 260ms var(--ease-out-expo) both;
+  }
+
+  .animate-card-in {
+    animation: cardReveal 300ms var(--ease-out-expo) both;
+    animation-delay: min(calc(var(--stagger, 0) * 35ms), 245ms);
+  }
+
+  .animate-backdrop-in {
+    animation: backdropFade 180ms ease-out both;
+  }
+
+  .animate-sheet-up {
+    animation: sheetSlideUp 280ms var(--ease-out-expo) both;
+  }
+
+  .animate-modal-pop {
+    animation: sheetSlideUp 280ms var(--ease-out-expo) both;
+  }
+
+  @media (min-width: 640px) {
+    .animate-modal-pop {
+      animation: modalPop 240ms var(--ease-out-expo) both;
+    }
+  }
+
+  .animate-drawer-in {
+    animation: drawerSlideIn 260ms var(--ease-out-expo) both;
+  }
+
+  .animate-banner-in {
+    animation: bannerDrop 200ms var(--ease-out-expo) both;
+  }
+
+  .animate-float-slow {
+    animation: floatSlow 6.5s ease-in-out infinite;
+  }
+
+  .animate-float-card {
+    animation: floatCard 4.8s ease-in-out infinite;
+  }
+
+  .animate-shake {
+    animation: subtleShake 320ms var(--ease-out-expo) both;
+  }
+
+  .card-interactive {
+    transition: transform 180ms var(--ease-out-expo), box-shadow 180ms ease-out, border-color 180ms ease-out, background-color 180ms ease-out;
+  }
+
+  .card-interactive:hover {
+    transform: translate3d(0, -2px, 0);
+  }
+
+  .card-interactive:active {
+    transform: translate3d(0, 0, 0) scale(0.985);
+  }
+
+  .btn-press {
+    transition: transform 150ms var(--ease-out-expo), opacity 150ms ease-out, background-color 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out;
+  }
+
+  .btn-press:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+}
+
+/* Large text accessibility preference */
+html.text-scale-large {
+  font-size: 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-page-enter,
+  .animate-card-in,
+  .animate-backdrop-in,
+  .animate-sheet-up,
+  .animate-modal-pop,
+  .animate-drawer-in,
+  .animate-banner-in,
+  .animate-float-slow,
+  .animate-float-card,
+  .animate-shake {
+    animation: none !important;
+  }
+
+  .card-interactive:hover,
+  .card-interactive:active,
+  .btn-press:active {
+    transform: none !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

@@ -1,0 +1,120 @@
+import groovy.json.JsonSlurper
+
+apply plugin: 'com.android.application'
+
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+def junitVersion = rootProject.ext.junitVersion
+def androidxJunitVersion = rootProject.ext.androidxJunitVersion
+def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+
+def pkgFile = file("../../package.json")
+def pkgVersion = pkgFile.exists() ? (new JsonSlurper().parseText(pkgFile.text).version ?: "1.0.1") : "1.0.1"
+def verParts = pkgVersion.toString().tokenize('.')
+def verMajor = (verParts.size() > 0 && verParts[0].isInteger()) ? verParts[0].toInteger() : 1
+def verMinor = (verParts.size() > 1 && verParts[1].isInteger()) ? verParts[1].toInteger() : 0
+def verPatch = (verParts.size() > 2 && verParts[2].isInteger()) ? verParts[2].toInteger() : 0
+def computedVersionCode = Math.max(1, verMajor * 10000 + verMinor * 100 + verPatch)
+
+android {
+    namespace = "com.himanshu.shoplease"
+    compileSdk = rootProject.ext.compileSdkVersion
+
+    signingConfigs {
+        release {
+            if (System.getenv("KEYSTORE_PATH")) {
+                storeFile file(System.getenv("KEYSTORE_PATH"))
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
+    defaultConfig {
+        applicationId "com.himanshu.shoplease"
+        minSdkVersion rootProject.ext.minSdkVersion
+        versionCode System.getenv("VERSION_CODE") ? System.getenv("VERSION_CODE").toInteger() : computedVersionCode
+        versionName pkgVersion.toString()
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+
+    buildTypes {
+        debug {
+            versionNameSuffix "-debug"
+        }
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (System.getenv("KEYSTORE_PATH")) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+}
+
+// Automatically name output APKs with version & build type (e.g. ShopLease-v1.0.1-debug.apk)
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def appName = "ShopLease"
+        def version = pkgVersion.toString()
+        def variantName = variant.name
+        variant.outputs.forEach { output ->
+            output.outputFileName.set("${appName}-v${version}-${variantName}.apk")
+        }
+    }
+}
+
+// Copy output APKs to root apks/ folder after assembly
+tasks.configureEach { task ->
+    if (task.name.startsWith("assemble")) {
+        task.doLast {
+            copy {
+                from file("${buildDir}/outputs/apk")
+                into "${rootDir}/../apks"
+            }
+        }
+    }
+}
+
+// Automatically build web assets & sync Capacitor whenever Android Studio builds or runs the app
+task buildWebAssets(type: Exec) {
+    workingDir '../../'
+    if (org.gradle.internal.os.OperatingSystem.current().isWindows()) {
+        commandLine 'cmd', '/c', 'npm run build && npx cap sync android'
+    } else {
+        commandLine 'bash', '-c', 'npm run build && npx cap sync android'
+    }
+}
+preBuild.dependsOn buildWebAssets
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation "androidx.credentials:credentials:1.3.0"
+    implementation "androidx.credentials:credentials-play-services-auth:1.3.0"
+    implementation "com.google.android.libraries.identity.googleid:googleid:1.1.1"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
