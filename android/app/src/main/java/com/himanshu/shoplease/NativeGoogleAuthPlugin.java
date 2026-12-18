@@ -71,12 +71,44 @@ public class NativeGoogleAuthPlugin extends Plugin {
         }
     }
 
-    private void launchExplicitSignIn(Activity activity, CredentialManager credentialManager, String webClientId, PluginCall call) {
-        GetSignInWithGoogleOption signInWithGoogleOption = new GetSignInWithGoogleOption.Builder(webClientId)
+    private void rejectWithDiagnostic(PluginCall call, Activity activity, GetCredentialException e) {
+        String rawMsg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+        String lower = rawMsg.toLowerCase();
+
+        if (e instanceof GetCredentialCancellationException) {
+            // Surface Play Services cooldown / non-user cancellation errors instead of masking them
+            if (lower.contains("blocked") || lower.contains("28444") || lower.contains("developer") || lower.contains("exception") || (!lower.contains("cancel") && !lower.contains("user"))) {
+                call.reject("Google Sign-In cancelled by Google Play Services: " + rawMsg, e);
+            } else {
+                call.reject("Google Sign-In was cancelled.", e);
+            }
+            return;
+        }
+
+        if (e instanceof NoCredentialException
+                || rawMsg.contains("28444")
+                || lower.contains("developer")
+                || lower.contains("cannot find a matching credential")) {
+            call.reject(
+                    "Google Sign-In could not verify this APK (" + activity.getPackageName() + "). "
+                            + "Ensure this build's signing SHA-1 is added in Firebase Console → Android App ("
+                            + activity.getPackageName() + "). Details: " + rawMsg,
+                    e
+            );
+            return;
+        }
+        call.reject(rawMsg, e);
+    }
+
+    private void launchGoogleIdFallback(Activity activity, CredentialManager credentialManager, String webClientId, PluginCall call) {
+        GetGoogleIdOption googleIdOption = new GetGoogleIdOption.Builder()
+                .setFilterByAuthorizedAccounts(false)
+                .setAutoSelectEnabled(false)
+                .setServerClientId(webClientId)
                 .build();
 
         GetCredentialRequest fallbackRequest = new GetCredentialRequest.Builder()
-                .addCredentialOption(signInWithGoogleOption)
+                .addCredentialOption(googleIdOption)
                 .build();
 
         credentialManager.getCredentialAsync(
@@ -92,24 +124,7 @@ public class NativeGoogleAuthPlugin extends Plugin {
 
                     @Override
                     public void onError(@NonNull GetCredentialException e) {
-                        if (e instanceof GetCredentialCancellationException) {
-                            call.reject("Google Sign-In was cancelled.", e);
-                            return;
-                        }
-                        String rawMsg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-                        if (e instanceof NoCredentialException
-                                || rawMsg.contains("28444")
-                                || rawMsg.contains("Developer")
-                                || rawMsg.contains("Cannot find a matching credential")) {
-                            call.reject(
-                                    "Google Sign-In could not verify this APK (" + activity.getPackageName() + "). "
-                                            + "Ensure this build's signing SHA-1 is added in Firebase Console → Android App ("
-                                            + activity.getPackageName() + "). Details: " + rawMsg,
-                                    e
-                            );
-                            return;
-                        }
-                        call.reject(rawMsg, e);
+                        rejectWithDiagnostic(call, activity, e);
                     }
                 }
         );
@@ -118,7 +133,7 @@ public class NativeGoogleAuthPlugin extends Plugin {
     @PluginMethod
     public void signIn(PluginCall call) {
         Activity activity = getActivity();
-        if (activity == null) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
             call.reject("Android Activity is unavailable for Google Sign-In.");
             return;
         }
@@ -129,14 +144,12 @@ public class NativeGoogleAuthPlugin extends Plugin {
             return;
         }
 
-        GetGoogleIdOption googleIdOption = new GetGoogleIdOption.Builder()
-                .setFilterByAuthorizedAccounts(false)
-                .setAutoSelectEnabled(false)
-                .setServerClientId(webClientId)
+        // Use explicit Sign-In with Google button flow first to avoid One-Tap cooldown cancellations
+        GetSignInWithGoogleOption signInWithGoogleOption = new GetSignInWithGoogleOption.Builder(webClientId)
                 .build();
 
         GetCredentialRequest request = new GetCredentialRequest.Builder()
-                .addCredentialOption(googleIdOption)
+                .addCredentialOption(signInWithGoogleOption)
                 .build();
 
         CredentialManager credentialManager = CredentialManager.create(activity);
@@ -154,15 +167,14 @@ public class NativeGoogleAuthPlugin extends Plugin {
                     @Override
                     public void onError(@NonNull GetCredentialException e) {
                         if (e instanceof GetCredentialCancellationException) {
-                            call.reject("Google Sign-In was cancelled.", e);
+                            rejectWithDiagnostic(call, activity, e);
                             return;
                         }
                         if (e instanceof NoCredentialException) {
-                            launchExplicitSignIn(activity, credentialManager, webClientId, call);
+                            launchGoogleIdFallback(activity, credentialManager, webClientId, call);
                             return;
                         }
-                        String msg = e.getMessage() != null ? e.getMessage() : "Google Sign-In failed.";
-                        call.reject(msg, e);
+                        rejectWithDiagnostic(call, activity, e);
                     }
                 }
         ));
