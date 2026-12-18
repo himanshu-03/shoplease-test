@@ -1,0 +1,55 @@
+{
+  "project_info": {
+    "project_number": "501166417556",
+    "project_id": "gen-lang-client-0364956344",
+    "storage_bucket": "gen-lang-client-0364956344.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:501166417556:android:6fe01a0fded7e464d77681",
+        "android_client_info": {
+          "package_name": "com.himanshu.shoplease"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "501166417556-940schueea97p53a4tsiqm39uqb7bsbp.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.himanshu.shoplease",
+            "certificate_hash": "757aef27f019f6ba8c63ead61ed05f0f8516447c"
+          }
+        },
+        {
+          "client_id": "501166417556-pturnkmeudo1te105f7ke4b6tlsq4rrb.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.himanshu.shoplease",
+            "certificate_hash": "03ef02fcd0ecb98b3705ff56edee4f0e75d3cfd7"
+          }
+        },
+        {
+          "client_id": "501166417556-k46do0i1kcmc8n9mnuhkaj0q06tat9ne.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBUVXKEZAVm06ltA9VUSxHJouA9cPONyDE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "501166417556-k46do0i1kcmc8n9mnuhkaj0q06tat9ne.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
