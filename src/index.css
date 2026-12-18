@@ -29,9 +29,8 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Hide native number input spinner arrows across all browsers & Android WebView */
-  input[type='number']::-webkit-outer-spin-button,
-  input[type='number']::-webkit-inner-spin-button {
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
     -webkit-appearance: none;
     margin: 0;
   }
@@ -92,6 +91,28 @@ body::-webkit-scrollbar,
   }
   to {
     opacity: 1;
+  }
+}
+
+@keyframes pageFlowNext {
+  from {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pageFlowPrev {
+  from {
+    opacity: 0;
+    transform: translate3d(-16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 
@@ -181,17 +202,20 @@ body::-webkit-scrollbar,
   0%, 100% {
     transform: translate3d(0, 0, 0);
   }
-  20% {
-    transform: translate3d(-5px, 0, 0);
+  18% {
+    transform: translate3d(-6px, 0, 0);
   }
-  40% {
-    transform: translate3d(5px, 0, 0);
+  36% {
+    transform: translate3d(6px, 0, 0);
   }
-  60% {
-    transform: translate3d(-3px, 0, 0);
+  54% {
+    transform: translate3d(-4px, 0, 0);
   }
-  80% {
-    transform: translate3d(3px, 0, 0);
+  72% {
+    transform: translate3d(4px, 0, 0);
+  }
+  88% {
+    transform: translate3d(-2px, 0, 0);
   }
 }
 
@@ -301,6 +325,14 @@ body::-webkit-scrollbar,
     animation: pageEnter 260ms var(--ease-out-expo) both;
   }
 
+  .animate-page-flow-next {
+    animation: pageFlowNext 240ms var(--ease-out-expo) both;
+  }
+
+  .animate-page-flow-prev {
+    animation: pageFlowPrev 240ms var(--ease-out-expo) both;
+  }
+
   .animate-card-in {
     animation: cardReveal 300ms var(--ease-out-expo) both;
     animation-delay: min(calc(var(--stagger, 0) * 35ms), 245ms);
@@ -341,7 +373,7 @@ body::-webkit-scrollbar,
   }
 
   .animate-shake {
-    animation: subtleShake 320ms var(--ease-out-expo) both;
+    animation: subtleShake 380ms var(--ease-out-expo) both;
   }
 
   .card-interactive {
@@ -372,6 +404,8 @@ html.text-scale-large {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-page-enter,
+  .animate-page-flow-next,
+  .animate-page-flow-prev,
   .animate-card-in,
   .animate-backdrop-in,
   .animate-sheet-up,

@@ -1,4 +1,4 @@
-import type { Agreement, Building, Shop, TemplateCustomField, Tenant } from '../types';
+import type { Agreement, Building, PrimaryIdType, Shop, TemplateCustomField, Tenant } from '../types';
 
 export type BuildingInput = Pick<
   Building,
@@ -56,6 +56,43 @@ export function normalizeIndianMobile(raw: string): string {
   return digits;
 }
 
+export const PRIMARY_ID_OPTIONS: ReadonlyArray<{
+  value: PrimaryIdType;
+  label: string;
+  placeholder: string;
+}> = [
+  { value: 'Aadhaar', label: 'Aadhaar', placeholder: 'e.g. 1234 5678 9012' },
+  { value: 'Driving Licence', label: 'Driving Licence', placeholder: 'e.g. TS09 20150012345' },
+  { value: 'Passport', label: 'Passport', placeholder: 'e.g. A1234567' },
+  { value: 'Voter ID', label: 'Voter ID', placeholder: 'e.g. ABC1234567' },
+];
+
+export function getIdPlaceholderByType(idType?: Tenant['rep']['idType']): string {
+  const match = PRIMARY_ID_OPTIONS.find((opt) => opt.value === idType);
+  if (match) return match.placeholder;
+  if (idType === 'PAN') return 'e.g. ABCDE1234F';
+  return 'e.g. ID Number';
+}
+
+export function formatIdByType(raw: string, idType?: Tenant['rep']['idType']): string {
+  if (!idType || idType === 'Aadhaar') {
+    return formatAadhaarInput(raw);
+  }
+  if (idType === 'PAN') {
+    return formatPanInput(raw);
+  }
+  if (idType === 'Driving Licence') {
+    return raw.toUpperCase().replace(/[^A-Z0-9\s-]/g, '').slice(0, 20);
+  }
+  if (idType === 'Passport') {
+    return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  }
+  if (idType === 'Voter ID') {
+    return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  }
+  return raw.toUpperCase().replace(/[^A-Z0-9\s/-]/g, '').slice(0, 30);
+}
+
 // -----------------------------------------------------------------------------
 // Field-Level Format Validators (returns error string or '')
 // -----------------------------------------------------------------------------
@@ -85,6 +122,47 @@ export function validatePan(raw: string | undefined | null): string {
   if (!value) return 'PAN number is required.';
   if (!PAN_RE.test(value)) {
     return 'PAN must be 10 characters: 5 letters, 4 digits, 1 letter.';
+  }
+  return '';
+}
+
+export function validatePrimaryId(
+  raw: string | undefined | null,
+  idType?: Tenant['rep']['idType']
+): string {
+  if (!idType || idType === 'Aadhaar') {
+    return validateAadhaar(raw);
+  }
+  if (idType === 'PAN') {
+    return validatePan(raw);
+  }
+  const value = (raw ?? '').trim().toUpperCase();
+  const compact = value.replace(/[\s-]/g, '');
+  if (!compact) return `${idType} number is required.`;
+
+  if (idType === 'Driving Licence') {
+    if (!/^[A-Z]{2}[0-9]{2}[A-Z0-9]{5,14}$/.test(compact)) {
+      return 'Enter a valid Driving Licence number (e.g. TS09 20150012345).';
+    }
+    return '';
+  }
+
+  if (idType === 'Passport') {
+    if (!/^[A-Z][0-9A-Z]{6,11}$/.test(compact)) {
+      return 'Enter a valid Passport number (e.g. A1234567).';
+    }
+    return '';
+  }
+
+  if (idType === 'Voter ID') {
+    if (!/^[A-Z]{2,4}[0-9]{6,8}$/.test(compact)) {
+      return 'Enter a valid Voter ID number (e.g. ABC1234567).';
+    }
+    return '';
+  }
+
+  if (compact.length < 4) {
+    return 'ID number must be at least 4 characters.';
   }
   return '';
 }
@@ -316,15 +394,8 @@ export function getTenantFieldErrors(t: TenantInput | null | undefined): Record<
   }
 
   const rawId = t.rep?.idFull?.trim() || t.rep?.idMasked?.trim() || '';
-  if (!t.rep?.idType || t.rep.idType === 'Aadhaar') {
-    const aadhaarErr = validateAadhaar(rawId);
-    if (aadhaarErr) errs.idFull = aadhaarErr;
-  } else if (t.rep.idType === 'PAN') {
-    const panIdErr = validatePan(rawId);
-    if (panIdErr) errs.idFull = panIdErr;
-  } else if (rawId.length < 4) {
-    errs.idFull = 'ID number must be at least 4 characters.';
-  }
+  const idErr = validatePrimaryId(rawId, t.rep?.idType);
+  if (idErr) errs.idFull = idErr;
 
   const panErr = validatePan(t.rep?.panNo);
   if (panErr) errs.panNo = panErr;
@@ -424,7 +495,7 @@ export function getMissingTenantFields(t: TenantInput | null | undefined): strin
     repName: 'Authorized Representative Name',
     fatherName: "Father's / Care-of Name",
     age: 'Age (18–120)',
-    idFull: `${t.rep?.idType || 'Aadhaar'} (12 digits)`,
+    idFull: !t.rep?.idType || t.rep.idType === 'Aadhaar' ? 'Aadhaar (12 digits)' : `${t.rep.idType} Number`,
     panNo: 'PAN Number (10 characters)',
     occupation: 'Occupation',
     phone: 'Mobile Number (10 digits)',

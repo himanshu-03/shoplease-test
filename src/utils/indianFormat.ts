@@ -100,6 +100,12 @@ export function formatDateDMY(iso: string): string {
   return `${d}/${m}/${y}`;
 }
 
+export function formatDateCompactDMY(iso: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '';
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y.slice(-2)}`;
+}
+
 const MONTH_NAMES = [
   'January',
   'February',
@@ -246,7 +252,10 @@ export function computeEscalationSchedule(params: {
     hireEscalationPct,
   } = params;
 
-  const years = Math.max(1, Math.min(30, Math.floor(termYears || 1)));
+  if (!Number.isFinite(termYears) || termYears < 1) {
+    return [];
+  }
+  const years = Math.max(1, Math.min(30, Math.floor(termYears)));
   const interval = Math.max(1, Math.floor(escalationYears || 1));
   const rows: EscalationRow[] = [];
 

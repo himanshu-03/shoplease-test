@@ -170,7 +170,7 @@ service cloud.firestore {
         && r.name is string && r.name.size() <= 120
         && r.fatherName is string && r.fatherName.size() <= 120
         && r.age is int && r.age >= 0 && r.age <= 120
-        && (r.idType == 'Aadhaar' || r.idType == 'PAN' || r.idType == 'Other')
+        && (r.idType in ['Aadhaar', 'Driving Licence', 'Passport', 'Voter ID', 'PAN', 'Other'])
         && r.idMasked is string && r.idMasked.size() <= 32
         && r.idFull is string && r.idFull.size() <= 32
         && (!('panNo' in r) || (r.panNo is string && r.panNo.size() <= 20))
@@ -325,13 +325,16 @@ service cloud.firestore {
 
     function isValidAuditEvent(data) {
       return data.keys().hasAll(['buildingId', 'whoUid', 'whoEmail', 'action', 'target', 'targetId', 'at'])
-        && data.keys().hasOnly(['buildingId', 'whoUid', 'whoEmail', 'action', 'target', 'targetId', 'at'])
+        && data.keys().hasOnly(['buildingId', 'whoUid', 'whoEmail', 'whoName', 'action', 'target', 'targetId', 'targetLabel', 'summary', 'at'])
         && isValidId(data.buildingId)
         && isValidId(data.whoUid)
         && data.whoEmail is string && data.whoEmail.size() <= 254
+        && (!('whoName' in data) || (data.whoName is string && data.whoName.size() <= 120))
         && data.action is string && data.action.size() >= 1 && data.action.size() <= 60
         && data.target is string && data.target.size() >= 1 && data.target.size() <= 60
         && data.targetId is string && data.targetId.size() <= 128
+        && (!('targetLabel' in data) || (data.targetLabel is string && data.targetLabel.size() <= 160))
+        && (!('summary' in data) || (data.summary is string && data.summary.size() <= 400))
         && data.at is timestamp;
     }
 

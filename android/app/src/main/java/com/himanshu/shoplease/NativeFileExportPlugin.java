@@ -19,18 +19,14 @@ import android.print.PrintManager;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.widget.Toast;
-
 import androidx.core.content.FileProvider;
-
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
-
 import org.json.JSONObject;
-
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -104,7 +100,6 @@ public class NativeFileExportPlugin extends Plugin {
             return "Downloads/ShopLease/" + filename;
         }
 
-        // Android 8 / 9 fallback: try public Downloads/ShopLease if writable, otherwise app-scoped Downloads
         File targetDir = null;
         File publicDownloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
         if (publicDownloads != null) {
@@ -123,6 +118,7 @@ public class NativeFileExportPlugin extends Plugin {
             }
             targetDir = appDownloads;
         }
+
         File outFile = new File(targetDir, filename);
         try (FileOutputStream fos = new FileOutputStream(outFile, false)) {
             fos.write(bytes);
@@ -167,6 +163,7 @@ public class NativeFileExportPlugin extends Plugin {
 
         Intent chooser = Intent.createChooser(shareIntent, title != null && !title.isEmpty() ? title : "Share via");
         chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
         if (getActivity() != null) {
             getActivity().startActivity(chooser);
         } else {
@@ -204,8 +201,7 @@ public class NativeFileExportPlugin extends Plugin {
 
                 if (shareAfterSave) {
                     File cached = writeCacheExportFile(safeName, bytes);
-                    Uri uri = FileProvider.getUriForFile(getContext(), authority, cached);
-                    shareUris.add(uri);
+                    shareUris.add(FileProvider.getUriForFile(getContext(), authority, cached));
                     shareMimes.add(mimeType);
                 }
             }
@@ -304,7 +300,6 @@ public class NativeFileExportPlugin extends Plugin {
             call.reject("Android Activity unavailable for printing.");
             return;
         }
-
         try {
             byte[] bytes = decodeBase64Payload(base64);
             final File pdfFile = writeCacheExportFile(filename, bytes);
@@ -315,6 +310,7 @@ public class NativeFileExportPlugin extends Plugin {
                     Toast.makeText(getContext(), "Print service is unavailable on this device.", Toast.LENGTH_SHORT).show();
                     return;
                 }
+
                 PrintDocumentAdapter adapter = new PrintDocumentAdapter() {
                     @Override
                     public void onLayout(
@@ -360,6 +356,7 @@ public class NativeFileExportPlugin extends Plugin {
                         }
                     }
                 };
+
                 PrintAttributes attrs = new PrintAttributes.Builder()
                         .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
                         .build();
@@ -386,7 +383,6 @@ public class NativeFileExportPlugin extends Plugin {
             call.reject("Unsupported external URL scheme.");
             return;
         }
-
         try {
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

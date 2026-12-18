@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -24,6 +24,7 @@ import { useI18n } from '../contexts/I18nContext';
 import { CelebrationPaidArt, DeedLedgerArt } from '../components/Illustrations';
 import { LegalDocumentPreview } from '../components/LegalDocumentPreview';
 import { ModalShell } from '../components/ModalShell';
+import { NumericInput } from '../components/NumericInput';
 import { TemplatesStudio } from '../components/TemplatesStudio';
 import type { Agreement, BuildingDefaults, EffectiveAgreementStatus } from '../types';
 import {
@@ -75,6 +76,7 @@ interface AgreementsScreenProps {
   viewMode?: AgreementsViewMode;
   onChangeViewMode?: (mode: AgreementsViewMode) => void;
   openCreateTemplateSignal?: number;
+  onConsumeCreateTemplateSignal?: () => void;
 }
 
 interface AgreementFilters {
@@ -97,6 +99,7 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
   viewMode,
   onChangeViewMode,
   openCreateTemplateSignal = 0,
+  onConsumeCreateTemplateSignal,
 }) => {
   const { isAdmin } = useAuth();
   const { t } = useI18n();
@@ -121,12 +124,12 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
   const [editingRules, setEditingRules] = useState(false);
   const [rulesDraft, setRulesDraft] = useState<BuildingDefaults>(
     building?.defaults ?? {
-      dueDay: 5,
-      noticeDays: 60,
-      escalationPct: 15,
-      escalationYears: 2,
+      dueDay: 0,
+      noticeDays: 0,
+      escalationPct: 0,
+      escalationYears: 0,
       gst: false,
-      executionPlace: 'Hyderabad',
+      executionPlace: '',
     }
   );
   const [savingRules, setSavingRules] = useState(false);
@@ -161,10 +164,32 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
   // Payment Log State
   const [payMonth, setPayMonth] = useState(currentMonthISO());
   const [payAmount, setPayAmount] = useState(0);
-  const [payMode, setPayMode] = useState('UPI / Bank Transfer');
+  const [payMode, setPayMode] = useState('');
   const [payRef, setPayRef] = useState('');
   const [payError, setPayError] = useState('');
   const [termError, setTermError] = useState('');
+
+  const modeOrder = activeViewMode === 'list' ? 0 : activeViewMode === 'ledger' ? 1 : 2;
+  const prevModeRef = useRef({ mode: activeViewMode, order: modeOrder, dir: 'next' as 'next' | 'prev' });
+  if (prevModeRef.current.mode !== activeViewMode) {
+    prevModeRef.current = {
+      mode: activeViewMode,
+      order: modeOrder,
+      dir: modeOrder >= prevModeRef.current.order ? 'next' : 'prev',
+    };
+  }
+  const modeFlowClass =
+    prevModeRef.current.dir === 'prev' ? 'animate-page-flow-prev' : 'animate-page-flow-next';
+
+  const statusTabsRef = useRef<HTMLDivElement>(null);
+  const [statusPill, setStatusPill] = useState({ left: 4, width: 0, visible: false });
+  const detailTabsRef = useRef<HTMLDivElement>(null);
+  const [detailPill, setDetailPill] = useState({ left: 4, top: 4, width: 0, height: 38, visible: false });
+  const prevDetailRef = useRef<{ tab: string; idx: number; dir: 'next' | 'prev' }>({
+    tab: detailTab,
+    idx: 0,
+    dir: 'next',
+  });
 
   const selected = selectedAgreementId
     ? agreements.find((a) => a.id === selectedAgreementId) || null
@@ -206,6 +231,60 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
   const activeFilterCount =
     (appliedFilters.status !== 'all' ? 1 : 0) +
     (appliedFilters.templateId !== 'all' ? 1 : 0);
+
+  const measureStatusPill = () => {
+    const el = statusTabsRef.current;
+    if (!el) return;
+    const active = el.querySelector<HTMLElement>('[data-filter-active="true"]');
+    if (!active) {
+      setStatusPill((p) => (p.visible ? { ...p, visible: false } : p));
+      return;
+    }
+    setStatusPill({ left: active.offsetLeft, width: active.offsetWidth, visible: true });
+  };
+
+  useLayoutEffect(() => {
+    measureStatusPill();
+    const raf = window.requestAnimationFrame(measureStatusPill);
+    const el = statusTabsRef.current;
+    const observer =
+      typeof ResizeObserver !== 'undefined' && el ? new ResizeObserver(() => measureStatusPill()) : null;
+    if (observer && el) observer.observe(el);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      observer?.disconnect();
+    };
+  }, [appliedFilters.status, activeViewMode, selectedAgreementId, agreements.length]);
+
+  const measureDetailPill = () => {
+    const el = detailTabsRef.current;
+    if (!el) return;
+    const active = el.querySelector<HTMLElement>('[data-detail-active="true"]');
+    if (!active) {
+      setDetailPill((p) => (p.visible ? { ...p, visible: false } : p));
+      return;
+    }
+    setDetailPill({
+      left: active.offsetLeft,
+      top: active.offsetTop,
+      width: active.offsetWidth,
+      height: active.offsetHeight,
+      visible: true,
+    });
+  };
+
+  useLayoutEffect(() => {
+    measureDetailPill();
+    const raf = window.requestAnimationFrame(measureDetailPill);
+    const el = detailTabsRef.current;
+    const observer =
+      typeof ResizeObserver !== 'undefined' && el ? new ResizeObserver(() => measureDetailPill()) : null;
+    if (observer && el) observer.observe(el);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      observer?.disconnect();
+    };
+  }, [detailTab, selectedAgreementId, templates.length, payments.length]);
 
   if (selected && building) {
     const shop = shops.find((s) => s.id === selected.shopId);
@@ -250,6 +329,24 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
     }));
 
     const activeRenderedDoc = renderedDocs.find((d) => `doc:${d.template.id}` === detailTab) || null;
+    const detailTabItems: Array<[string, string]> = [
+      ['summary', 'Schedule'],
+      ...renderedDocs.map((d) => [`doc:${d.template.id}`, d.template.name] as [string, string]),
+      ['rent', `Rent Ledger (${agrPayments.length})`],
+    ];
+    const detailTabIdx = Math.max(
+      0,
+      detailTabItems.findIndex(([id]) => id === detailTab)
+    );
+    if (prevDetailRef.current.tab !== detailTab) {
+      prevDetailRef.current = {
+        tab: detailTab,
+        idx: detailTabIdx,
+        dir: detailTabIdx >= prevDetailRef.current.idx ? 'next' : 'prev',
+      };
+    }
+    const detailFlowClass =
+      prevDetailRef.current.dir === 'prev' ? 'animate-page-flow-prev' : 'animate-page-flow-next';
 
     const handleShareAllPdfs = async (printOnly = false) => {
       if (!shop || !tenant) return;
@@ -549,31 +646,42 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
         </div>
 
         {/* Sub-tabs (one tab per selected agreement + Schedule + Rent Ledger) */}
-        <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-indigo-50/80 dark:bg-slate-800">
-          {(
-            [
-              ['summary', 'Schedule'],
-              ...renderedDocs.map((d) => [`doc:${d.template.id}`, d.template.name] as [string, string]),
-              ['rent', `Rent Ledger (${agrPayments.length})`],
-            ] as Array<[string, string]>
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setDetailTab(id)}
-              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                detailTab === id
-                  ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        <div
+          ref={detailTabsRef}
+          className="relative flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-white dark:bg-slate-900 border border-indigo-100 dark:border-slate-800 shadow-sm w-fit max-w-full"
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 left-0 z-0 rounded-lg bg-indigo-900 dark:bg-indigo-500 shadow-sm transition-[transform,width,height,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+            style={{
+              width: `${detailPill.width}px`,
+              height: `${detailPill.height}px`,
+              transform: `translate3d(${detailPill.left}px, ${detailPill.top}px, 0)`,
+              opacity: detailPill.visible ? 1 : 0,
+            }}
+          />
+          {detailTabItems.map(([id, label]) => {
+            const isActive = detailTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                data-detail-active={isActive ? 'true' : undefined}
+                onClick={() => setDetailTab(id)}
+                className={`relative z-10 min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs transition-all duration-150 btn-press ${
+                  isActive
+                    ? 'text-white font-semibold'
+                    : 'font-medium text-slate-600 dark:text-slate-300 hover:font-semibold hover:text-indigo-800 dark:hover:text-indigo-200 hover:bg-indigo-50/70 dark:hover:bg-slate-800/70'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
 
         {detailTab === 'summary' && (
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4">
+          <div key="detail-summary" className={`rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4 ${detailFlowClass}`}>
             <h2 className="text-base font-semibold">Escalation Schedule</h2>
             <div className="divide-y divide-slate-100 dark:divide-slate-800 sm:hidden">
               {escalationRows.map((row) => (
@@ -624,7 +732,7 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
         )}
 
         {activeRenderedDoc && (
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <div key={`detail-doc-${activeRenderedDoc.template.id}`} className={`rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 ${detailFlowClass}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-semibold">{activeRenderedDoc.template.name}</h2>
               <div className="flex items-center gap-2">
@@ -655,7 +763,7 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
                     name: 'LESSOR',
                     fatherName: '',
                     age: 0,
-                    occupation: 'Business',
+                    occupation: '',
                     address: '',
                     aadhaarMasked: '',
                     panMasked: '',
@@ -665,12 +773,17 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
               }
               tenant={tenant || { name: 'Tenant', type: 'individual', rep: { name: '', fatherName: '', age: 18, idType: 'Aadhaar', idMasked: '', idFull: '' } }}
               agreement={selected}
+              allDocs={renderedDocs.map((d) => ({
+                id: d.template.id,
+                name: d.template.name,
+              }))}
+              onSelectDocId={(id) => setDetailTab(`doc:${id}`)}
             />
           </div>
         )}
 
         {detailTab === 'rent' && (
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5 animate-page-enter">
+          <div key="detail-rent" className={`rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5 ${detailFlowClass}`}>
             <h2 className="text-base font-semibold flex items-center gap-2">
               <IndianRupee className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
               Record Rent Payment
@@ -722,13 +835,11 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
                 </div>
                 <div className="space-y-1">
                   <label className="block text-xs text-slate-500">Received (₹)</label>
-                  <input
-                    type="number"
-                    min={1}
-                    placeholder={String(totalMonthly)}
-                    value={payAmount || ''}
-                    onChange={(e) => {
-                      setPayAmount(Number(e.target.value));
+                  <NumericInput
+                    placeholder={`e.g. ${totalMonthly}`}
+                    value={payAmount}
+                    onValueChange={(val) => {
+                      setPayAmount(val);
                       setPayError('');
                     }}
                     className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs font-mono-num"
@@ -743,6 +854,7 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
                       setPayMode(e.target.value);
                       setPayError('');
                     }}
+                    placeholder="e.g. UPI / Bank Transfer"
                     className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 text-xs"
                   />
                 </div>
@@ -808,7 +920,7 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
                             type="button"
                             disabled={deletingPayId === p.id}
                             onClick={() => setConfirmDeletePayId(null)}
-                            className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-xs"
+                            className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800 btn-press"
                           >
                             Cancel
                           </button>
@@ -824,8 +936,9 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
                                 setDeletingPayId(null);
                               }
                             }}
-                            className="min-h-[38px] rounded-xl bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-60"
+                            className="min-h-[38px] inline-flex items-center gap-1 rounded-xl bg-rose-600 hover:bg-rose-700 px-3 py-1 text-xs font-semibold text-white shadow-xs disabled:opacity-60 btn-press"
                           >
+                            <Trash2 className="w-3.5 h-3.5" />
                             {deletingPayId === p.id ? 'Deleting…' : 'Confirm'}
                           </button>
                         </div>
@@ -834,9 +947,10 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
                           type="button"
                           onClick={() => setConfirmDeletePayId(p.id)}
                           aria-label={`Delete payment ${p.month}`}
-                          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                          className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-900/80 bg-rose-50/70 dark:bg-rose-950/30 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 shadow-xs hover:bg-rose-100 dark:hover:bg-rose-950/50 transition-colors btn-press"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
+                          Delete
                         </button>
                       )
                     )}
@@ -850,8 +964,8 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
         {isAdmin && (
           <div className="space-y-2">
             {confirmDelete ? (
-              <div className="rounded-2xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 p-4 flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm text-rose-700 dark:text-rose-300">
+              <div className="rounded-2xl border border-rose-200 dark:border-rose-900 bg-rose-50/80 dark:bg-rose-950/30 p-4 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm font-medium text-rose-800 dark:text-rose-200">
                   Delete this agreement and linked payment records? This cannot be undone.
                 </p>
                 <div className="flex gap-2">
@@ -862,7 +976,7 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
                       setConfirmDelete(false);
                       setDeleteError('');
                     }}
-                    className="min-h-[40px] rounded-xl border border-slate-200 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+                    className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-1.5 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800 btn-press"
                   >
                     Cancel
                   </button>
@@ -882,8 +996,9 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
                         setDeleting(false);
                       }
                     }}
-                    className="min-h-[40px] rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-60"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 px-4 py-1.5 text-xs font-semibold text-white shadow-xs disabled:opacity-60 btn-press"
                   >
+                    <Trash2 className="w-3.5 h-3.5" />
                     {deleting ? 'Deleting…' : 'Confirm Delete'}
                   </button>
                 </div>
@@ -895,13 +1010,13 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
                   setDeleteError('');
                   setConfirmDelete(true);
                 }}
-                className="min-h-[44px] inline-flex items-center gap-2 text-sm text-rose-600 dark:text-rose-400 hover:underline"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-rose-200 dark:border-rose-900/80 bg-rose-50/70 dark:bg-rose-950/30 px-4 py-2 text-sm font-semibold text-rose-700 dark:text-rose-300 shadow-xs hover:bg-rose-100 dark:hover:bg-rose-950/50 hover:border-rose-300 dark:hover:border-rose-800 transition-colors btn-press"
               >
                 <Trash2 className="w-4 h-4" />
                 Delete Agreement
               </button>
             )}
-            {deleteError && <p className="text-xs text-rose-600 dark:text-rose-400">{deleteError}</p>}
+            {deleteError && <p className="text-xs text-rose-600 dark:text-rose-400 animate-shake">{deleteError}</p>}
           </div>
         )}
       </div>
@@ -929,7 +1044,7 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
   });
 
   return (
-    <div className="space-y-5 animate-page-enter">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-display font-bold tracking-tight">{t('navAgreements')}</h1>
@@ -948,14 +1063,22 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
       </div>
 
       {/* Mode Switch: Agreements vs Monthly Ledger vs Templates & Rules */}
-      <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white dark:bg-slate-900 border border-indigo-100 dark:border-slate-800 shadow-sm max-w-xl">
+      <div className="relative grid grid-cols-3 p-1 rounded-xl bg-white dark:bg-slate-900 border border-indigo-100 dark:border-slate-800 shadow-sm max-w-xl">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1 bottom-1 left-1 z-0 rounded-lg bg-indigo-900 dark:bg-indigo-500 shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+          style={{
+            width: 'calc((100% - 8px) / 3)',
+            transform: `translate3d(${modeOrder * 100}%, 0, 0)`,
+          }}
+        />
         <button
           type="button"
           onClick={() => setViewMode('list')}
-          className={`min-h-[40px] px-2 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap truncate ${
+          className={`relative z-10 min-h-[40px] px-2 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm transition-all duration-150 whitespace-nowrap truncate btn-press ${
             activeViewMode === 'list'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              ? 'text-white font-semibold'
+              : 'font-medium text-slate-600 dark:text-slate-300 hover:font-semibold hover:text-indigo-800 dark:hover:text-indigo-200'
           }`}
         >
           {t('tabAgreements')} ({agreements.length})
@@ -963,10 +1086,10 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
         <button
           type="button"
           onClick={() => setViewMode('ledger')}
-          className={`min-h-[40px] px-2 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap truncate ${
+          className={`relative z-10 min-h-[40px] px-2 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm transition-all duration-150 whitespace-nowrap truncate btn-press ${
             activeViewMode === 'ledger'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              ? 'text-white font-semibold'
+              : 'font-medium text-slate-600 dark:text-slate-300 hover:font-semibold hover:text-indigo-800 dark:hover:text-indigo-200'
           }`}
         >
           {t('tabMonthlyLedger')}
@@ -974,10 +1097,10 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
         <button
           type="button"
           onClick={() => setViewMode('templates')}
-          className={`min-h-[40px] px-2 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap truncate ${
+          className={`relative z-10 min-h-[40px] px-2 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm transition-all duration-150 whitespace-nowrap truncate btn-press ${
             activeViewMode === 'templates'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              ? 'text-white font-semibold'
+              : 'font-medium text-slate-600 dark:text-slate-300 hover:font-semibold hover:text-indigo-800 dark:hover:text-indigo-200'
           }`}
         >
           {t('tabTemplatesRules')}
@@ -985,7 +1108,7 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
       </div>
 
       {activeViewMode === 'templates' ? (
-        <div className="space-y-6">
+        <div key="mode-templates" className={`space-y-6 ${modeFlowClass}`}>
           {/* Default Agreement Rules Card */}
           {building && (
             <section className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4 shadow-sm">
@@ -1100,13 +1223,12 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
                       <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                         Rent Due Day (1–28) *
                       </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={28}
+                      <NumericInput
+                        maxValue={28}
                         required
                         value={rulesDraft.dueDay}
-                        onChange={(e) => setRulesDraft((d) => ({ ...d, dueDay: Number(e.target.value) }))}
+                        onValueChange={(val) => setRulesDraft((d) => ({ ...d, dueDay: val }))}
+                        placeholder="e.g. 5"
                         className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-sm font-mono-num"
                       />
                     </div>
@@ -1114,13 +1236,13 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
                       <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                         Notice Period (days) *
                       </label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={365}
+                      <NumericInput
+                        maxValue={365}
+                        emptyWhenZero={false}
                         required
                         value={rulesDraft.noticeDays}
-                        onChange={(e) => setRulesDraft((d) => ({ ...d, noticeDays: Number(e.target.value) }))}
+                        onValueChange={(val) => setRulesDraft((d) => ({ ...d, noticeDays: val }))}
+                        placeholder="e.g. 60"
                         className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-sm font-mono-num"
                       />
                     </div>
@@ -1128,13 +1250,14 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
                       <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                         Escalation % *
                       </label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
+                      <NumericInput
+                        allowDecimal
+                        maxValue={100}
+                        emptyWhenZero={false}
                         required
                         value={rulesDraft.escalationPct}
-                        onChange={(e) => setRulesDraft((d) => ({ ...d, escalationPct: Number(e.target.value) }))}
+                        onValueChange={(val) => setRulesDraft((d) => ({ ...d, escalationPct: val }))}
+                        placeholder="e.g. 15"
                         className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-sm font-mono-num"
                       />
                     </div>
@@ -1142,13 +1265,12 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
                       <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                         Escalation Every (yrs) *
                       </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={10}
+                      <NumericInput
+                        maxValue={10}
                         required
                         value={rulesDraft.escalationYears}
-                        onChange={(e) => setRulesDraft((d) => ({ ...d, escalationYears: Number(e.target.value) }))}
+                        onValueChange={(val) => setRulesDraft((d) => ({ ...d, escalationYears: val }))}
+                        placeholder="e.g. 2"
                         className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-sm font-mono-num"
                       />
                     </div>
@@ -1161,6 +1283,7 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
                         required
                         value={rulesDraft.executionPlace}
                         onChange={(e) => setRulesDraft((d) => ({ ...d, executionPlace: e.target.value }))}
+                        placeholder="e.g. Secunderabad"
                         className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-sm"
                       />
                     </div>
@@ -1194,10 +1317,13 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
           )}
 
           {/* Templates Studio */}
-          <TemplatesStudio openCreateSignal={openCreateTemplateSignal} />
+          <TemplatesStudio
+            openCreateSignal={openCreateTemplateSignal}
+            onConsumeCreateSignal={onConsumeCreateTemplateSignal}
+          />
         </div>
       ) : activeViewMode === 'ledger' ? (
-        <div className="space-y-4">
+        <div key="mode-ledger" className={`space-y-4 ${modeFlowClass}`}>
           {/* Ledger Month Picker + CSV Export */}
           <div className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm">
             <div className="flex items-center gap-2.5">
@@ -1458,7 +1584,7 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
           )}
         </div>
       ) : (
-        <>
+        <div key="mode-list" className={`space-y-4 ${modeFlowClass}`}>
           {/* Zero-horizontal-scroll Search + Filter button bar */}
           <div className="flex items-center gap-2.5">
             <div className="relative flex-1 min-w-0">
@@ -1478,10 +1604,10 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
                 setDraftFilters(appliedFilters);
                 setShowFilterSheet(true);
               }}
-              className={`min-h-[44px] px-4 rounded-xl border inline-flex items-center gap-2 text-sm font-medium shrink-0 transition-colors ${
+              className={`min-h-[44px] px-4 rounded-xl border inline-flex items-center gap-2 text-sm font-medium shrink-0 transition-all duration-150 btn-press ${
                 activeFilterCount > 0
-                  ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
-                  : 'border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200'
+                  ? 'border-indigo-900 dark:border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-900 dark:text-indigo-200 font-semibold'
+                  : 'border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-indigo-300 hover:font-semibold'
               }`}
             >
               <Filter className="w-4 h-4" />
@@ -1494,8 +1620,49 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
             </button>
           </div>
 
+          {/* Smooth Gliding Quick Status Filter Strip */}
+          <div
+            ref={statusTabsRef}
+            role="tablist"
+            aria-label="Filter agreements by status"
+            className="relative flex items-center p-1 rounded-xl bg-white dark:bg-slate-900 border border-indigo-100 dark:border-slate-800 shadow-sm overflow-x-auto no-scrollbar w-full sm:w-fit"
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1 bottom-1 left-0 z-0 rounded-lg bg-indigo-900 dark:bg-indigo-500 shadow-sm transition-[transform,width,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+              style={{
+                width: `${statusPill.width}px`,
+                transform: `translate3d(${statusPill.left}px, 0, 0)`,
+                opacity: statusPill.visible ? 1 : 0,
+              }}
+            />
+            {(['all', 'active', 'expiring', 'draft', 'ended', 'terminated'] as const).map((st) => {
+              const active = appliedFilters.status === st;
+              return (
+                <button
+                  key={st}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-filter-active={active ? 'true' : undefined}
+                  onClick={() => {
+                    setAppliedFilters((f) => ({ ...f, status: st }));
+                    setDraftFilters((f) => ({ ...f, status: st }));
+                  }}
+                  className={`relative z-10 min-h-[36px] px-3 py-1 rounded-lg text-xs capitalize whitespace-nowrap shrink-0 transition-all duration-150 btn-press ${
+                    active
+                      ? 'text-white font-semibold'
+                      : 'font-medium text-slate-600 dark:text-slate-300 hover:font-semibold hover:text-indigo-800 dark:hover:text-indigo-200 hover:bg-indigo-50/60 dark:hover:bg-slate-800/60'
+                  }`}
+                >
+                  {st}
+                </button>
+              );
+            })}
+          </div>
+
           {activeFilterCount > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300 bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900 rounded-xl px-3.5 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300 bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900 rounded-xl px-3.5 py-2 animate-banner-in">
               <span>
                 Showing {filtered.length} agreement{filtered.length === 1 ? '' : 's'}
                 {appliedFilters.status !== 'all' ? ` · ${appliedFilters.status}` : ''}
@@ -1547,7 +1714,10 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
               )}
             </div>
           ) : (
-            <div className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 shadow-sm overflow-hidden">
+            <div
+              key={`${appliedFilters.status}-${appliedFilters.templateId}`}
+              className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 shadow-sm overflow-hidden animate-page-enter"
+            >
               {filtered.map((agr, idx) => {
                 const shop = shops.find((s) => s.id === agr.shopId);
                 const tenant = tenants.find((t) => t.id === agr.tenantId);
@@ -1599,7 +1769,7 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
               })}
             </div>
           )}
-        </>
+        </div>
       )}
 
       {/* Filter Bottom Sheet with explicit Apply Filters */}
@@ -1645,10 +1815,10 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
                     key={st}
                     type="button"
                     onClick={() => setDraftFilters((d) => ({ ...d, status: st }))}
-                    className={`min-h-[40px] rounded-xl border px-3 py-1.5 text-xs font-medium capitalize transition-colors ${
+                    className={`min-h-[40px] rounded-xl border px-3 py-1.5 text-xs capitalize transition-all duration-200 btn-press ${
                       draftFilters.status === st
-                        ? 'border-indigo-600 bg-indigo-600 text-white'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                        ? 'border-indigo-900 dark:border-indigo-500 bg-indigo-900 dark:bg-indigo-500 text-white font-semibold shadow-sm'
+                        : 'border-slate-200 dark:border-slate-700 font-medium text-slate-700 dark:text-slate-300 hover:font-semibold hover:bg-indigo-50/70 dark:hover:bg-slate-800/70 hover:border-indigo-200'
                     }`}
                   >
                     {st}
@@ -1665,10 +1835,10 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => setDraftFilters((d) => ({ ...d, templateId: 'all' }))}
-                  className={`min-h-[40px] rounded-xl border px-3 py-1.5 text-xs font-medium text-left transition-colors ${
+                  className={`min-h-[40px] rounded-xl border px-3 py-1.5 text-xs text-left transition-all duration-200 btn-press ${
                     draftFilters.templateId === 'all'
-                      ? 'border-indigo-600 bg-indigo-600 text-white'
-                      : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                      ? 'border-indigo-900 dark:border-indigo-500 bg-indigo-900 dark:bg-indigo-500 text-white font-semibold shadow-sm'
+                      : 'border-slate-200 dark:border-slate-700 font-medium text-slate-700 dark:text-slate-300 hover:font-semibold hover:bg-indigo-50/70 dark:hover:bg-slate-800/70 hover:border-indigo-200'
                   }`}
                 >
                   All Templates
@@ -1678,10 +1848,10 @@ export const AgreementsScreen: React.FC<AgreementsScreenProps> = ({
                     key={tpl.id}
                     type="button"
                     onClick={() => setDraftFilters((d) => ({ ...d, templateId: tpl.id }))}
-                    className={`min-h-[40px] rounded-xl border px-3 py-1.5 text-xs font-medium text-left transition-colors ${
+                    className={`min-h-[40px] rounded-xl border px-3 py-1.5 text-xs text-left transition-all duration-200 btn-press ${
                       draftFilters.templateId === tpl.id
-                        ? 'border-indigo-600 bg-indigo-600 text-white'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                        ? 'border-indigo-900 dark:border-indigo-500 bg-indigo-900 dark:bg-indigo-500 text-white font-semibold shadow-sm'
+                        : 'border-slate-200 dark:border-slate-700 font-medium text-slate-700 dark:text-slate-300 hover:font-semibold hover:bg-indigo-50/70 dark:hover:bg-slate-800/70 hover:border-indigo-200'
                     }`}
                   >
                     {tpl.name}

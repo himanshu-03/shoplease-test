@@ -1,8 +1,7 @@
 import type React from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
-export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.1';
-
+export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.3';
 export const APP_BUILD_CODE = (() => {
   const parts = APP_VERSION.split('.').map((n) => parseInt(n, 10));
   const major = Number.isFinite(parts[0]) ? parts[0] : 1;
