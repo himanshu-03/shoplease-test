@@ -1,0 +1,288 @@
+{
+  "entities": {
+    "Building": {
+      "title": "Building",
+      "description": "Commercial building profile, owner details, and default lease parameters.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "address": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "floors": { "type": "integer" },
+        "ownerProfile": {
+          "type": "object",
+          "description": "Owner (Lessor) details reused across agreements."
+        },
+        "defaults": {
+          "type": "object",
+          "description": "Default dueDay, noticeDays, escalationPct, escalationYears, gst."
+        },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "address", "floors", "ownerProfile", "defaults", "createdBy", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Approved user or admin belonging to a building.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "user"] },
+        "approvedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "approvedBy", "createdAt", "updatedAt"]
+    },
+    "AccessRequest": {
+      "title": "AccessRequest",
+      "description": "Global signup access request and Super Admin approval status.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "status", "createdAt", "updatedAt"]
+    },
+    "Shop": {
+      "title": "Shop",
+      "description": "A commercial shop/unit inside a building.",
+      "type": "object",
+      "properties": {
+        "buildingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "number": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "floor": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "municipalNo": { "type": "string", "maxLength": 80 },
+        "areaSqft": { "type": "number" },
+        "locality": { "type": "string", "maxLength": 160 },
+        "boundaries": { "type": "object" },
+        "defaultRent": { "type": "integer" },
+        "defaultDeposit": { "type": "integer" },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["buildingId", "number", "floor", "municipalNo", "areaSqft", "locality", "boundaries", "defaultRent", "defaultDeposit", "createdBy", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "Tenant": {
+      "title": "Tenant",
+      "description": "Tenant (individual or business entity with representative), Aadhaar, PAN, occupation, and masked ID metadata.",
+      "type": "object",
+      "properties": {
+        "buildingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["individual", "proprietorship", "partnership", "company"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "rep": { "type": "object", "description": "Representative details including name, fatherName, age, idType, idMasked, idFull, optional panNo and occupation." },
+        "address": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 24 },
+        "email": { "type": "string", "maxLength": 254 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["buildingId", "type", "name", "rep", "address", "phone", "email", "createdBy", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "Agreement": {
+      "title": "Agreement",
+      "description": "Lease deed, addendum, custom template, and optional furniture hire agreement bundle record.",
+      "type": "object",
+      "properties": {
+        "buildingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["draft", "active", "ended", "terminated"] },
+        "leaseTemplateId": { "type": "string", "maxLength": 128 },
+        "templateVersion": { "type": "integer" },
+        "executionDate": { "type": "string", "maxLength": 20 },
+        "executionPlace": { "type": "string", "maxLength": 120 },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "termYears": { "type": "integer" },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "rent": { "type": "integer" },
+        "rentInWords": { "type": "string", "maxLength": 240 },
+        "deposit": { "type": "integer" },
+        "depositInWords": { "type": "string", "maxLength": 240 },
+        "depositMode": { "type": "string", "maxLength": 80 },
+        "dueDay": { "type": "integer" },
+        "noticeDays": { "type": "integer" },
+        "escalationPct": { "type": "number" },
+        "escalationYears": { "type": "integer" },
+        "hireRent": { "type": "integer" },
+        "hireEscalationPct": { "type": "number" },
+        "permittedUse": { "type": "string", "maxLength": 240 },
+        "addons": { "type": "object" },
+        "furnitureItems": { "type": "array" },
+        "witnesses": { "type": "array" },
+        "customFieldValues": { "type": "object" },
+        "terminationDate": { "type": "string", "maxLength": 20 },
+        "terminationReason": { "type": "string", "maxLength": 300 },
+        "version": { "type": "integer" },
+        "renewedFrom": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "buildingId", "shopId", "tenantId", "status", "templateVersion",
+        "executionDate", "executionPlace", "startDate", "termYears", "endDate",
+        "rent", "rentInWords", "deposit", "depositInWords", "depositMode",
+        "dueDay", "noticeDays", "escalationPct", "escalationYears",
+        "hireRent", "hireEscalationPct", "permittedUse", "addons",
+        "furnitureItems", "witnesses", "terminationDate", "terminationReason",
+        "version", "renewedFrom", "createdBy", "updatedBy", "createdAt", "updatedAt"
+      ]
+    },
+    "Template": {
+      "title": "Template",
+      "description": "Versioned legal agreement template text with built-in and dynamic placeholders.",
+      "type": "object",
+      "properties": {
+        "buildingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "type": { "type": "string", "enum": ["lease", "hire", "addendum", "custom"] },
+        "version": { "type": "integer" },
+        "text": { "type": "string", "maxLength": 40000 },
+        "description": { "type": "string", "maxLength": 240 },
+        "customFields": { "type": "array" },
+        "approved": { "type": "boolean" },
+        "approvedOn": { "type": "string", "maxLength": 20 },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["buildingId", "name", "type", "version", "text", "approved", "approvedOn", "updatedBy", "updatedAt"]
+    },
+    "TemplateVersion": {
+      "title": "TemplateVersion",
+      "description": "Immutable historical snapshot of a legal template version.",
+      "type": "object",
+      "properties": {
+        "buildingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "templateId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "version": { "type": "integer" },
+        "name": { "type": "string", "maxLength": 120 },
+        "type": { "type": "string", "enum": ["lease", "hire", "addendum", "custom"] },
+        "text": { "type": "string", "maxLength": 40000 },
+        "description": { "type": "string", "maxLength": 240 },
+        "customFields": { "type": "array" },
+        "approved": { "type": "boolean" },
+        "approvedOn": { "type": "string", "maxLength": 20 },
+        "note": { "type": "string", "maxLength": 200 },
+        "savedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "savedByEmail": { "type": "string", "maxLength": 254 },
+        "savedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["buildingId", "templateId", "version", "name", "type", "text", "description", "customFields", "approved", "approvedOn", "note", "savedBy", "savedByEmail", "savedAt"]
+    },
+    "UserBuildingAccess": {
+      "title": "UserBuildingAccess",
+      "description": "Lookup index of buildings a team member is approved to switch between.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buildingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buildingName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "user"] },
+        "grantedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "buildingId", "buildingName", "role", "grantedBy", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Monthly rent ledger entry per agreement.",
+      "type": "object",
+      "properties": {
+        "buildingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "agreementId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "month": { "type": "string", "maxLength": 10 },
+        "due": { "type": "integer" },
+        "received": { "type": "integer" },
+        "date": { "type": "string", "maxLength": 20 },
+        "mode": { "type": "string", "maxLength": 40 },
+        "ref": { "type": "string", "maxLength": 120 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["buildingId", "agreementId", "month", "due", "received", "date", "mode", "ref", "createdBy", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "AuditEvent": {
+      "title": "AuditEvent",
+      "description": "Append-only audit log entry.",
+      "type": "object",
+      "properties": {
+        "buildingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "whoUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "whoEmail": { "type": "string", "maxLength": 254 },
+        "action": { "type": "string", "maxLength": 60 },
+        "target": { "type": "string", "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["buildingId", "whoUid", "whoEmail", "action", "target", "targetId", "at"]
+    }
+  },
+  "firestore": {
+    "/buildings/{buildingId}": {
+      "schema": { "$ref": "#/entities/Building" },
+      "description": "Building root profile, owner details, and agreement defaults."
+    },
+    "/buildings/{buildingId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Approved admin and user members for the building."
+    },
+    "/buildings/{buildingId}/requests/{requestUid}": {
+      "schema": { "$ref": "#/entities/AccessRequest" },
+      "description": "Pending or rejected signup requests awaiting admin approval."
+    },
+    "/buildings/{buildingId}/shops/{shopId}": {
+      "schema": { "$ref": "#/entities/Shop" },
+      "description": "Commercial shop units inside the building."
+    },
+    "/buildings/{buildingId}/tenants/{tenantId}": {
+      "schema": { "$ref": "#/entities/Tenant" },
+      "description": "Tenant records and representative info."
+    },
+    "/buildings/{buildingId}/agreements/{agreementId}": {
+      "schema": { "$ref": "#/entities/Agreement" },
+      "description": "Lease deed, addendum, custom, and furniture hire agreement records."
+    },
+    "/buildings/{buildingId}/templates/{templateId}": {
+      "schema": { "$ref": "#/entities/Template" },
+      "description": "Active legal templates for lease deed, furniture hire, addendum, and custom agreements."
+    },
+    "/buildings/{buildingId}/templates/{templateId}/versions/{versionId}": {
+      "schema": { "$ref": "#/entities/TemplateVersion" },
+      "description": "Immutable version snapshots for each template."
+    },
+    "/accessRequests/{requestUid}": {
+      "schema": { "$ref": "#/entities/AccessRequest" },
+      "description": "Global account access requests and approval statuses managed by Super Admin."
+    },
+    "/users/{userId}/buildings/{buildingId}": {
+      "schema": { "$ref": "#/entities/UserBuildingAccess" },
+      "description": "Index of buildings accessible by a user."
+    },
+    "/buildings/{buildingId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Monthly rent tracking entries."
+    },
+    "/buildings/{buildingId}/audit/{eventId}": {
+      "schema": { "$ref": "#/entities/AuditEvent" },
+      "description": "Immutable audit log of actions."
+    }
+  }
+}

@@ -1,0 +1,622 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Core Primitives
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isSuperAdmin() {
+      return isEmailVerified()
+        && ('email' in request.auth.token)
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'pinghimanshu.in@gmail.com';
+    }
+
+    function isBootstrappedAdmin() {
+      return isSuperAdmin();
+    }
+
+    function isMember(buildingId) {
+      return isEmailVerified()
+        && exists(/databases/$(database)/documents/buildings/$(buildingId)/members/$(request.auth.uid));
+    }
+
+    function isAdmin(buildingId) {
+      return isSuperAdmin() || (
+        isMember(buildingId)
+        && get(/databases/$(database)/documents/buildings/$(buildingId)/members/$(request.auth.uid)).data.role == 'admin'
+      );
+    }
+
+    function buildingExists(buildingId) {
+      return exists(/databases/$(database)/documents/buildings/$(buildingId));
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidOwnerProfile(p) {
+      return p is map
+        && p.keys().hasAll(['name', 'fatherName', 'age', 'occupation', 'aadhaarMasked', 'panMasked', 'address', 'phone'])
+        && p.keys().hasOnly(['name', 'fatherName', 'age', 'occupation', 'aadhaarMasked', 'panMasked', 'address', 'phone'])
+        && p.name is string && p.name.size() <= 120
+        && p.fatherName is string && p.fatherName.size() <= 120
+        && p.age is int && p.age >= 0 && p.age <= 120
+        && p.occupation is string && p.occupation.size() <= 100
+        && p.aadhaarMasked is string && p.aadhaarMasked.size() <= 32
+        && p.panMasked is string && p.panMasked.size() <= 20
+        && p.address is string && p.address.size() <= 400
+        && p.phone is string && p.phone.size() <= 24;
+    }
+
+    function isValidBuildingDefaults(d) {
+      return d is map
+        && d.keys().hasAll(['dueDay', 'noticeDays', 'escalationPct', 'escalationYears', 'gst', 'executionPlace'])
+        && d.keys().hasOnly(['dueDay', 'noticeDays', 'escalationPct', 'escalationYears', 'gst', 'executionPlace'])
+        && d.dueDay is int && d.dueDay >= 1 && d.dueDay <= 28
+        && d.noticeDays is int && d.noticeDays >= 0 && d.noticeDays <= 365
+        && (d.escalationPct is int || d.escalationPct is float) && d.escalationPct >= 0 && d.escalationPct <= 100
+        && d.escalationYears is int && d.escalationYears >= 1 && d.escalationYears <= 10
+        && d.gst is bool
+        && d.executionPlace is string && d.executionPlace.size() <= 120;
+    }
+
+    function isValidBuilding(data) {
+      return data.keys().hasAll(['name', 'address', 'floors', 'ownerProfile', 'defaults', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'address', 'floors', 'ownerProfile', 'defaults', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.address is string && data.address.size() >= 1 && data.address.size() <= 400
+        && data.floors is int && data.floors >= 1 && data.floors <= 100
+        && isValidOwnerProfile(data.ownerProfile)
+        && isValidBuildingDefaults(data.defaults)
+        && isValidId(data.createdBy)
+        && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'approvedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'approvedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() <= 120
+        && (data.role == 'admin' || data.role == 'user')
+        && isValidId(data.approvedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRequest(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() <= 120
+        && (data.status == 'pending' || data.status == 'rejected')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAccessRequest(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() <= 120
+        && (data.status == 'pending' || data.status == 'approved' || data.status == 'rejected')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBoundaries(b) {
+      return b is map
+        && b.keys().hasAll(['n', 's', 'e', 'w'])
+        && b.keys().hasOnly(['n', 's', 'e', 'w'])
+        && b.n is string && b.n.size() <= 160
+        && b.s is string && b.s.size() <= 160
+        && b.e is string && b.e.size() <= 160
+        && b.w is string && b.w.size() <= 160;
+    }
+
+    function isValidShop(data) {
+      return data.keys().hasAll(['buildingId', 'number', 'floor', 'municipalNo', 'areaSqft', 'locality', 'boundaries', 'defaultRent', 'defaultDeposit', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['buildingId', 'number', 'floor', 'municipalNo', 'areaSqft', 'locality', 'boundaries', 'defaultRent', 'defaultDeposit', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.buildingId)
+        && data.number is string && data.number.size() >= 1 && data.number.size() <= 40
+        && data.floor is string && data.floor.size() >= 1 && data.floor.size() <= 40
+        && data.municipalNo is string && data.municipalNo.size() <= 80
+        && (data.areaSqft is int || data.areaSqft is float) && data.areaSqft >= 0 && data.areaSqft <= 1000000
+        && data.locality is string && data.locality.size() <= 160
+        && isValidBoundaries(data.boundaries)
+        && data.defaultRent is int && data.defaultRent >= 0 && data.defaultRent <= 100000000
+        && data.defaultDeposit is int && data.defaultDeposit >= 0 && data.defaultDeposit <= 1000000000
+        && isValidId(data.createdBy)
+        && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTenantRep(r) {
+      return r is map
+        && r.keys().hasAll(['name', 'fatherName', 'age', 'idType', 'idMasked', 'idFull'])
+        && r.keys().hasOnly(['name', 'fatherName', 'age', 'idType', 'idMasked', 'idFull', 'panNo', 'occupation'])
+        && r.name is string && r.name.size() <= 120
+        && r.fatherName is string && r.fatherName.size() <= 120
+        && r.age is int && r.age >= 0 && r.age <= 120
+        && (r.idType == 'Aadhaar' || r.idType == 'PAN' || r.idType == 'Other')
+        && r.idMasked is string && r.idMasked.size() <= 32
+        && r.idFull is string && r.idFull.size() <= 32
+        && (!('panNo' in r) || (r.panNo is string && r.panNo.size() <= 20))
+        && (!('occupation' in r) || (r.occupation is string && r.occupation.size() <= 100));
+    }
+
+    function isValidTenant(data) {
+      return data.keys().hasAll(['buildingId', 'type', 'name', 'rep', 'address', 'phone', 'email', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['buildingId', 'type', 'name', 'rep', 'address', 'phone', 'email', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.buildingId)
+        && (data.type == 'individual' || data.type == 'proprietorship' || data.type == 'partnership' || data.type == 'company')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && isValidTenantRep(data.rep)
+        && data.address is string && data.address.size() >= 1 && data.address.size() <= 400
+        && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 24
+        && data.email is string && data.email.size() <= 254
+        && isValidId(data.createdBy)
+        && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAddons(a) {
+      return a is map
+        && a.keys().hasAll(['furniture', 'taxMonth', 'gst', 'customClause'])
+        && a.keys().hasOnly(['furniture', 'taxMonth', 'gst', 'customClause'])
+        && a.furniture is bool
+        && a.taxMonth is string && a.taxMonth.size() <= 40
+        && a.gst is bool
+        && a.customClause is string && a.customClause.size() <= 2000;
+    }
+
+    function isValidAgreement(data) {
+      return data.keys().hasAll([
+          'buildingId', 'shopId', 'tenantId', 'status', 'templateVersion',
+          'executionDate', 'executionPlace', 'startDate', 'termYears', 'endDate',
+          'rent', 'rentInWords', 'deposit', 'depositInWords', 'depositMode',
+          'dueDay', 'noticeDays', 'escalationPct', 'escalationYears',
+          'hireRent', 'hireEscalationPct', 'permittedUse', 'addons',
+          'furnitureItems', 'witnesses', 'terminationDate', 'terminationReason',
+          'version', 'renewedFrom', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'buildingId', 'shopId', 'tenantId', 'status', 'leaseTemplateId', 'templateVersion',
+          'executionDate', 'executionPlace', 'startDate', 'termYears', 'endDate',
+          'rent', 'rentInWords', 'deposit', 'depositInWords', 'depositMode',
+          'dueDay', 'noticeDays', 'escalationPct', 'escalationYears',
+          'hireRent', 'hireEscalationPct', 'permittedUse', 'addons',
+          'furnitureItems', 'witnesses', 'customFieldValues', 'terminationDate', 'terminationReason',
+          'version', 'renewedFrom', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.buildingId)
+        && isValidId(data.shopId)
+        && isValidId(data.tenantId)
+        && (data.status == 'draft' || data.status == 'active' || data.status == 'ended' || data.status == 'terminated')
+        && (!('leaseTemplateId' in data) || (data.leaseTemplateId is string && data.leaseTemplateId.size() <= 128))
+        && data.templateVersion is int && data.templateVersion >= 1 && data.templateVersion <= 1000
+        && data.executionDate is string && data.executionDate.size() <= 20
+        && data.executionPlace is string && data.executionPlace.size() <= 120
+        && data.startDate is string && data.startDate.size() <= 20
+        && data.termYears is int && data.termYears >= 1 && data.termYears <= 99
+        && data.endDate is string && data.endDate.size() <= 20
+        && data.rent is int && data.rent >= 0 && data.rent <= 100000000
+        && data.rentInWords is string && data.rentInWords.size() <= 240
+        && data.deposit is int && data.deposit >= 0 && data.deposit <= 1000000000
+        && data.depositInWords is string && data.depositInWords.size() <= 240
+        && data.depositMode is string && data.depositMode.size() <= 80
+        && data.dueDay is int && data.dueDay >= 1 && data.dueDay <= 28
+        && data.noticeDays is int && data.noticeDays >= 0 && data.noticeDays <= 365
+        && (data.escalationPct is int || data.escalationPct is float) && data.escalationPct >= 0 && data.escalationPct <= 100
+        && data.escalationYears is int && data.escalationYears >= 1 && data.escalationYears <= 10
+        && data.hireRent is int && data.hireRent >= 0 && data.hireRent <= 100000000
+        && (data.hireEscalationPct is int || data.hireEscalationPct is float) && data.hireEscalationPct >= 0 && data.hireEscalationPct <= 100
+        && data.permittedUse is string && data.permittedUse.size() <= 240
+        && isValidAddons(data.addons)
+        && data.furnitureItems is list && data.furnitureItems.size() <= 50 && (data.furnitureItems.size() == 0 || data.furnitureItems[0] is map)
+        && data.witnesses is list && data.witnesses.size() <= 2 && (data.witnesses.size() == 0 || data.witnesses[0] is map)
+        && (!('customFieldValues' in data) || (data.customFieldValues is map && data.customFieldValues.size() <= 30))
+        && data.terminationDate is string && data.terminationDate.size() <= 20
+        && data.terminationReason is string && data.terminationReason.size() <= 300
+        && data.version is int && data.version >= 1 && data.version <= 1000
+        && data.renewedFrom is string && data.renewedFrom.size() <= 128
+        && isValidId(data.createdBy)
+        && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTemplate(data) {
+      return data.keys().hasAll(['buildingId', 'name', 'type', 'version', 'text', 'approved', 'approvedOn', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['buildingId', 'name', 'type', 'version', 'text', 'description', 'customFields', 'approved', 'approvedOn', 'updatedBy', 'updatedAt'])
+        && isValidId(data.buildingId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && (data.type == 'lease' || data.type == 'hire' || data.type == 'addendum' || data.type == 'custom')
+        && data.version is int && data.version >= 1 && data.version <= 1000
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 40000
+        && (!('description' in data) || (data.description is string && data.description.size() <= 240))
+        && (!('customFields' in data) || (data.customFields is list && data.customFields.size() <= 25 && (data.customFields.size() == 0 || data.customFields[0] is map)))
+        && data.approved is bool
+        && data.approvedOn is string && data.approvedOn.size() <= 20
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTemplateVersion(data) {
+      return data.keys().hasAll(['buildingId', 'templateId', 'version', 'name', 'type', 'text', 'description', 'customFields', 'approved', 'approvedOn', 'note', 'savedBy', 'savedByEmail', 'savedAt'])
+        && data.keys().hasOnly(['buildingId', 'templateId', 'version', 'name', 'type', 'text', 'description', 'customFields', 'approved', 'approvedOn', 'note', 'savedBy', 'savedByEmail', 'savedAt'])
+        && isValidId(data.buildingId)
+        && isValidId(data.templateId)
+        && data.version is int && data.version >= 1 && data.version <= 1000
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && (data.type == 'lease' || data.type == 'hire' || data.type == 'addendum' || data.type == 'custom')
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 40000
+        && data.description is string && data.description.size() <= 240
+        && data.customFields is list && data.customFields.size() <= 25 && (data.customFields.size() == 0 || data.customFields[0] is map)
+        && data.approved is bool
+        && data.approvedOn is string && data.approvedOn.size() <= 20
+        && data.note is string && data.note.size() <= 200
+        && isValidId(data.savedBy)
+        && data.savedByEmail is string && data.savedByEmail.size() <= 254
+        && data.savedAt is timestamp;
+    }
+
+    function isValidUserBuildingAccess(data) {
+      return data.keys().hasAll(['uid', 'buildingId', 'buildingName', 'role', 'grantedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'buildingId', 'buildingName', 'role', 'grantedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidId(data.buildingId)
+        && data.buildingName is string && data.buildingName.size() >= 1 && data.buildingName.size() <= 120
+        && (data.role == 'admin' || data.role == 'user')
+        && isValidId(data.grantedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['buildingId', 'agreementId', 'month', 'due', 'received', 'date', 'mode', 'ref', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['buildingId', 'agreementId', 'month', 'due', 'received', 'date', 'mode', 'ref', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.buildingId)
+        && isValidId(data.agreementId)
+        && data.month is string && data.month.size() >= 4 && data.month.size() <= 10
+        && data.due is int && data.due >= 0 && data.due <= 100000000
+        && data.received is int && data.received >= 0 && data.received <= 100000000
+        && data.date is string && data.date.size() <= 20
+        && data.mode is string && data.mode.size() <= 40
+        && data.ref is string && data.ref.size() <= 120
+        && isValidId(data.createdBy)
+        && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditEvent(data) {
+      return data.keys().hasAll(['buildingId', 'whoUid', 'whoEmail', 'action', 'target', 'targetId', 'at'])
+        && data.keys().hasOnly(['buildingId', 'whoUid', 'whoEmail', 'action', 'target', 'targetId', 'at'])
+        && isValidId(data.buildingId)
+        && isValidId(data.whoUid)
+        && data.whoEmail is string && data.whoEmail.size() <= 254
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 60
+        && data.target is string && data.target.size() >= 1 && data.target.size() <= 60
+        && data.targetId is string && data.targetId.size() <= 128
+        && data.at is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+    match /buildings/{buildingId} {
+      allow get: if isValidId(buildingId) && (isAdmin(buildingId) || isMember(buildingId));
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(buildingId)
+        && isBootstrappedAdmin()
+        && isValidBuilding(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid;
+      allow update: if isValidId(buildingId)
+        && isValidBuilding(incoming())
+        && isAdmin(buildingId)
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'address', 'floors', 'ownerProfile', 'defaults', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(buildingId) && isSuperAdmin() && buildingId != 'shoplease-main';
+
+      match /members/{memberUid} {
+        allow get: if isValidId(buildingId) && isValidId(memberUid)
+          && (isAdmin(buildingId) || (isEmailVerified() && request.auth.uid == memberUid));
+        allow list: if isAdmin(buildingId)
+          || (isEmailVerified() && existing().uid == request.auth.uid);
+        allow create: if isValidId(buildingId) && isValidId(memberUid)
+          && isValidMember(incoming())
+          && isSuperAdmin()
+          && buildingExists(buildingId)
+          && incoming().uid == memberUid
+          && incoming().approvedBy == request.auth.uid;
+        allow update: if isValidId(buildingId) && isValidId(memberUid)
+          && isValidMember(incoming())
+          && isSuperAdmin()
+          && memberUid != request.auth.uid
+          && incoming().uid == existing().uid
+          && incoming().email == existing().email
+          && incoming().createdAt == existing().createdAt
+          && incoming().approvedBy == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'approvedBy', 'updatedAt']);
+        allow delete: if isValidId(buildingId) && isValidId(memberUid)
+          && isSuperAdmin()
+          && (memberUid != request.auth.uid || buildingId != 'shoplease-main');
+      }
+
+      match /requests/{requestUid} {
+        allow get: if isValidId(buildingId) && isValidId(requestUid)
+          && (isAdmin(buildingId) || (isEmailVerified() && request.auth.uid == requestUid));
+        allow list: if isAdmin(buildingId)
+          || (isEmailVerified() && existing().uid == request.auth.uid);
+        allow create: if isValidId(buildingId) && isValidId(requestUid)
+          && isEmailVerified()
+          && requestUid == request.auth.uid
+          && isValidRequest(incoming())
+          && incoming().uid == request.auth.uid
+          && ('email' in request.auth.token)
+          && request.auth.token.email is string
+          && incoming().email.lower() == request.auth.token.email.lower()
+          && incoming().status == 'pending';
+        allow update: if isValidId(buildingId) && isValidId(requestUid)
+          && isValidRequest(incoming())
+          && isAdmin(buildingId)
+          && incoming().uid == existing().uid
+          && incoming().email == existing().email
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isValidId(buildingId) && isValidId(requestUid)
+          && (isAdmin(buildingId) || (isEmailVerified() && request.auth.uid == requestUid));
+      }
+
+      match /shops/{shopId} {
+        allow get: if isValidId(buildingId) && isValidId(shopId) && (isMember(buildingId) || isAdmin(buildingId));
+        allow list: if (isMember(buildingId) || isAdmin(buildingId)) && existing().buildingId == buildingId;
+        allow create: if isValidId(buildingId) && isValidId(shopId)
+          && (isMember(buildingId) || isAdmin(buildingId))
+          && isValidShop(incoming())
+          && buildingExists(buildingId)
+          && incoming().buildingId == buildingId
+          && incoming().createdBy == request.auth.uid
+          && incoming().updatedBy == request.auth.uid;
+        allow update: if isValidId(buildingId) && isValidId(shopId)
+          && isValidShop(incoming())
+          && (isMember(buildingId) || isAdmin(buildingId))
+          && incoming().buildingId == existing().buildingId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedBy == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'number', 'floor', 'municipalNo', 'areaSqft', 'locality',
+            'boundaries', 'defaultRent', 'defaultDeposit', 'updatedBy', 'updatedAt'
+          ]);
+        allow delete: if isValidId(buildingId) && isValidId(shopId) && isAdmin(buildingId);
+      }
+
+      match /tenants/{tenantId} {
+        allow get: if isValidId(buildingId) && isValidId(tenantId) && (isMember(buildingId) || isAdmin(buildingId));
+        allow list: if (isMember(buildingId) || isAdmin(buildingId)) && existing().buildingId == buildingId;
+        allow create: if isValidId(buildingId) && isValidId(tenantId)
+          && (isMember(buildingId) || isAdmin(buildingId))
+          && isValidTenant(incoming())
+          && buildingExists(buildingId)
+          && incoming().buildingId == buildingId
+          && incoming().createdBy == request.auth.uid
+          && incoming().updatedBy == request.auth.uid;
+        allow update: if isValidId(buildingId) && isValidId(tenantId)
+          && isValidTenant(incoming())
+          && (isMember(buildingId) || isAdmin(buildingId))
+          && incoming().buildingId == existing().buildingId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedBy == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'type', 'name', 'rep', 'address', 'phone', 'email', 'updatedBy', 'updatedAt'
+          ]);
+        allow delete: if isValidId(buildingId) && isValidId(tenantId) && isAdmin(buildingId);
+      }
+
+      match /agreements/{agreementId} {
+        allow get: if isValidId(buildingId) && isValidId(agreementId) && (isMember(buildingId) || isAdmin(buildingId));
+        allow list: if (isMember(buildingId) || isAdmin(buildingId)) && existing().buildingId == buildingId;
+        allow create: if isValidId(buildingId) && isValidId(agreementId)
+          && (isMember(buildingId) || isAdmin(buildingId))
+          && isValidAgreement(incoming())
+          && buildingExists(buildingId)
+          && exists(/databases/$(database)/documents/buildings/$(buildingId)/shops/$(incoming().shopId))
+          && exists(/databases/$(database)/documents/buildings/$(buildingId)/tenants/$(incoming().tenantId))
+          && incoming().buildingId == buildingId
+          && incoming().createdBy == request.auth.uid
+          && incoming().updatedBy == request.auth.uid;
+        allow update: if isValidId(buildingId) && isValidId(agreementId)
+          && isValidAgreement(incoming())
+          && (
+            isAdmin(buildingId)
+            || (
+              isMember(buildingId)
+              && existing().status != 'ended'
+              && existing().status != 'terminated'
+            )
+          )
+          && incoming().buildingId == existing().buildingId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedBy == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'shopId', 'tenantId', 'status', 'leaseTemplateId', 'templateVersion',
+            'executionDate', 'executionPlace', 'startDate', 'termYears', 'endDate',
+            'rent', 'rentInWords', 'deposit', 'depositInWords', 'depositMode',
+            'dueDay', 'noticeDays', 'escalationPct', 'escalationYears',
+            'hireRent', 'hireEscalationPct', 'permittedUse', 'addons',
+            'furnitureItems', 'witnesses', 'customFieldValues', 'terminationDate', 'terminationReason',
+            'version', 'renewedFrom', 'updatedBy', 'updatedAt'
+          ]);
+        allow delete: if isValidId(buildingId) && isValidId(agreementId) && isAdmin(buildingId);
+      }
+
+      match /templates/{templateId} {
+        allow get: if isValidId(buildingId) && isValidId(templateId) && (isMember(buildingId) || isAdmin(buildingId));
+        allow list: if (isMember(buildingId) || isAdmin(buildingId)) && existing().buildingId == buildingId;
+        allow create: if isValidId(buildingId) && isValidId(templateId)
+          && isAdmin(buildingId)
+          && isValidTemplate(incoming())
+          && buildingExists(buildingId)
+          && incoming().buildingId == buildingId
+          && incoming().updatedBy == request.auth.uid;
+        allow update: if isValidId(buildingId) && isValidId(templateId)
+          && isValidTemplate(incoming())
+          && isAdmin(buildingId)
+          && incoming().buildingId == existing().buildingId
+          && incoming().updatedBy == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'type', 'version', 'text', 'description', 'customFields', 'approved', 'approvedOn', 'updatedBy', 'updatedAt'
+          ]);
+        allow delete: if isValidId(buildingId) && isValidId(templateId) && isAdmin(buildingId);
+
+        match /versions/{versionId} {
+          allow get: if isValidId(buildingId) && isValidId(templateId) && isValidId(versionId)
+            && (isMember(buildingId) || isAdmin(buildingId));
+          allow list: if (isMember(buildingId) || isAdmin(buildingId)) && existing().buildingId == buildingId;
+          allow create: if isValidId(buildingId) && isValidId(templateId) && isValidId(versionId)
+            && isAdmin(buildingId)
+            && isValidTemplateVersion(incoming())
+            && buildingExists(buildingId)
+            && incoming().buildingId == buildingId
+            && incoming().templateId == templateId
+            && incoming().savedBy == request.auth.uid;
+          allow update: if false;
+          allow delete: if isValidId(buildingId) && isValidId(templateId) && isValidId(versionId) && isAdmin(buildingId);
+        }
+      }
+
+      match /payments/{paymentId} {
+        allow get: if isValidId(buildingId) && isValidId(paymentId) && (isMember(buildingId) || isAdmin(buildingId));
+        allow list: if (isMember(buildingId) || isAdmin(buildingId)) && existing().buildingId == buildingId;
+        allow create: if isValidId(buildingId) && isValidId(paymentId)
+          && (isMember(buildingId) || isAdmin(buildingId))
+          && isValidPayment(incoming())
+          && buildingExists(buildingId)
+          && exists(/databases/$(database)/documents/buildings/$(buildingId)/agreements/$(incoming().agreementId))
+          && incoming().buildingId == buildingId
+          && incoming().createdBy == request.auth.uid
+          && incoming().updatedBy == request.auth.uid;
+        allow update: if isValidId(buildingId) && isValidId(paymentId)
+          && isValidPayment(incoming())
+          && (isMember(buildingId) || isAdmin(buildingId))
+          && incoming().buildingId == existing().buildingId
+          && incoming().agreementId == existing().agreementId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedBy == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'month', 'due', 'received', 'date', 'mode', 'ref', 'updatedBy', 'updatedAt'
+          ]);
+        allow delete: if isValidId(buildingId) && isValidId(paymentId) && isAdmin(buildingId);
+      }
+
+      match /audit/{eventId} {
+        allow get: if isValidId(buildingId) && isValidId(eventId) && isAdmin(buildingId);
+        allow list: if isAdmin(buildingId) && existing().buildingId == buildingId;
+        allow create: if isValidId(buildingId) && isValidId(eventId)
+          && (isMember(buildingId) || isAdmin(buildingId))
+          && isValidAuditEvent(incoming())
+          && buildingExists(buildingId)
+          && incoming().buildingId == buildingId
+          && incoming().whoUid == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+
+    match /accessRequests/{requestUid} {
+      allow get: if isValidId(requestUid)
+        && (isSuperAdmin() || (isEmailVerified() && request.auth.uid == requestUid));
+      allow list: if isSuperAdmin()
+        || (isEmailVerified() && existing().uid == request.auth.uid);
+      allow create: if isValidId(requestUid)
+        && (
+          (
+            isEmailVerified()
+            && requestUid == request.auth.uid
+            && isValidAccessRequest(incoming())
+            && incoming().uid == request.auth.uid
+            && ('email' in request.auth.token)
+            && request.auth.token.email is string
+            && incoming().email.lower() == request.auth.token.email.lower()
+            && incoming().status == 'pending'
+          )
+          || (
+            isSuperAdmin()
+            && isValidAccessRequest(incoming())
+            && incoming().uid == requestUid
+          )
+        );
+      allow update: if isValidId(requestUid)
+        && isValidAccessRequest(incoming())
+        && isSuperAdmin()
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'displayName', 'updatedAt']);
+      allow delete: if isValidId(requestUid)
+        && (isSuperAdmin() || (isEmailVerified() && request.auth.uid == requestUid));
+    }
+
+    match /users/{userId}/buildings/{buildingId} {
+      allow get: if isValidId(userId) && isValidId(buildingId)
+        && ((isEmailVerified() && request.auth.uid == userId) || isSuperAdmin() || isAdmin(buildingId));
+      allow list: if (isEmailVerified() && request.auth.uid == userId && existing().uid == request.auth.uid) || isSuperAdmin();
+      allow create: if isValidId(userId) && isValidId(buildingId)
+        && isSuperAdmin()
+        && isValidUserBuildingAccess(incoming())
+        && buildingExists(buildingId)
+        && incoming().uid == userId
+        && incoming().buildingId == buildingId
+        && incoming().grantedBy == request.auth.uid;
+      allow update: if isValidId(userId) && isValidId(buildingId)
+        && isSuperAdmin()
+        && isValidUserBuildingAccess(incoming())
+        && incoming().uid == existing().uid
+        && incoming().buildingId == existing().buildingId
+        && incoming().createdAt == existing().createdAt
+        && incoming().grantedBy == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['buildingName', 'role', 'grantedBy', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(buildingId) && isSuperAdmin();
+    }
+  }
+}

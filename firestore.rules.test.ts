@@ -1,0 +1,103 @@
+/**
+ * Security Rules Specification Tests (Dirty Dozen Adversarial Suite)
+ * Run against Firebase Emulator Suite (@firebase/rules-unit-testing) when testing rules locally.
+ */
+
+export const DIRTY_DOZEN_CASES = [
+  {
+    id: 1,
+    name: 'Self-Promotion on Member Creation',
+    actor: 'stranger@example.com (verified)',
+    operation: 'CREATE /buildings/primary-building/members/strangerUid',
+    payload: { uid: 'strangerUid', role: 'admin' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 2,
+    name: 'Unverified Email Spoofing',
+    actor: 'pinghimanshu.in@gmail.com (email_verified: false)',
+    operation: 'GET /buildings/primary-building',
+    payload: null,
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 3,
+    name: 'Shadow Field Injection on Shop',
+    actor: 'helper@example.com (role: user, verified)',
+    operation: 'CREATE /buildings/primary-building/shops/shop1',
+    payload: { number: 'G-01', ghostField: true },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 4,
+    name: 'PII Cross-User Request Read',
+    actor: 'pendingUserA (verified)',
+    operation: 'GET /buildings/primary-building/requests/pendingUserB',
+    payload: null,
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 5,
+    name: 'Query Trust Bypass on Agreements List',
+    actor: 'pendingUserA (verified)',
+    operation: 'LIST /buildings/primary-building/agreements',
+    payload: null,
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 6,
+    name: 'Admin Self-Demotion or Self-Removal',
+    actor: 'adminUid (role: admin, verified)',
+    operation: 'DELETE /buildings/primary-building/members/adminUid',
+    payload: null,
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 7,
+    name: 'Non-Admin Template Modification',
+    actor: 'helper@example.com (role: user, verified)',
+    operation: 'UPDATE /buildings/primary-building/templates/lease',
+    payload: { text: 'tampered text' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 8,
+    name: 'Non-Admin Destructive Delete',
+    actor: 'helper@example.com (role: user, verified)',
+    operation: 'DELETE /buildings/primary-building/tenants/t1',
+    payload: null,
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 9,
+    name: 'Terminal State Agreement Overwrite by User',
+    actor: 'helper@example.com (role: user, verified)',
+    operation: 'UPDATE /buildings/primary-building/agreements/endedAgr1',
+    payload: { status: 'active' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 10,
+    name: 'Orphaned Agreement Without Existing Shop',
+    actor: 'helper@example.com (role: user, verified)',
+    operation: 'CREATE /buildings/primary-building/agreements/agr1',
+    payload: { shopId: 'non-existent-shop', tenantId: 't1' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 11,
+    name: 'Resource Exhaustion Oversized String',
+    actor: 'helper@example.com (role: user, verified)',
+    operation: 'CREATE /buildings/primary-building/shops/s2',
+    payload: { number: 'X'.repeat(500) },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 12,
+    name: 'Audit Log Mutation / Deletion',
+    actor: 'adminUid (role: admin, verified)',
+    operation: 'DELETE /buildings/primary-building/audit/evt1',
+    payload: null,
+    expected: 'PERMISSION_DENIED',
+  },
+] as const;

@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ShopLease</string>
+    <string name="title_activity_main">ShopLease</string>
+    <string name="package_name">com.himanshu.shoplease</string>
+    <string name="custom_url_scheme">com.himanshu.shoplease</string>
+    <string name="google_web_client_id" translatable="false"></string>
+</resources>

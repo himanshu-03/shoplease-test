@@ -1,0 +1,8 @@
+{
+  "name": "Remix ShopLease — Rent Agreement Manager",
+  "description": "Phone-first commercial shop lease deed and furniture hire agreement manager with offline sync, role-based access, and instant A4 PDF generation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
