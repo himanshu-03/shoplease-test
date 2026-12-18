@@ -1,5 +1,6 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -20,6 +21,7 @@ import {
   LIMITS,
   type AccessRequest,
   type Agreement,
+  type AuditEvent,
   type Building,
   type LegalTemplate,
   type Member,
@@ -53,6 +55,8 @@ export interface BuildingAssignmentInput {
 
 interface DataContextValue {
   loading: boolean;
+  loadingProgress: number;
+  loadingStage: string;
   hasPendingWrites: boolean;
   buildings: Building[];
   activeBuildingId: string;
@@ -65,8 +69,11 @@ interface DataContextValue {
   members: Member[];
   requests: AccessRequest[];
   buildingMembersMap: Record<string, Member[]>;
+  auditEvents: AuditEvent[];
+  auditLoading: boolean;
 
   switchBuilding: (buildingId: string) => void;
+  fetchBuildingAuditEvents: (targetBuildingId?: string) => Promise<AuditEvent[]>;
   createBuilding: (input: CreateBuildingInput) => Promise<string>;
   saveBuilding: (patch: Pick<Building, 'name' | 'address' | 'floors' | 'ownerProfile' | 'defaults'>) => Promise<void>;
   deleteBuilding: (buildingId: string) => Promise<void>;
@@ -146,7 +153,15 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     switchBuilding,
   } = useAuth();
 
-  const [loading, setLoading] = useState(true);
+  const [buildingsLoaded, setBuildingsLoaded] = useState(false);
+  const [readyMap, setReadyMap] = useState({
+    building: false,
+    shops: false,
+    tenants: false,
+    agreements: false,
+    templates: false,
+    payments: false,
+  });
   const [hasPendingWrites, setHasPendingWrites] = useState(false);
 
   const [buildings, setBuildings] = useState<Building[]>([]);
@@ -160,9 +175,13 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [globalRequests, setGlobalRequests] = useState<AccessRequest[]>([]);
   const [legacyRequests, setLegacyRequests] = useState<AccessRequest[]>([]);
   const [buildingMembersMap, setBuildingMembersMap] = useState<Record<string, Member[]>>({});
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [auditLoading, setAuditLoading] = useState(false);
 
   const uid = user?.uid || '';
   const isApproved = accessState === 'approved' && Boolean(uid);
+  const activeBuildingIdRef = useRef(activeBuildingId);
+  activeBuildingIdRef.current = activeBuildingId;
 
   const userBuildingIdsKey = useMemo(
     () =>
@@ -178,8 +197,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!isApproved || !uid) {
       setBuildings([]);
+      setBuildingsLoaded(false);
       return;
     }
+
+    setBuildingsLoaded(false);
 
     if (isSuperAdmin) {
       const unsub = onSnapshot(
@@ -192,9 +214,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             return a.name.localeCompare(b.name);
           });
           setBuildings(list);
-          if (list.length > 0 && !list.some((b) => b.id === activeBuildingId)) {
+          if (list.length > 0 && !list.some((b) => b.id === activeBuildingIdRef.current)) {
             switchBuilding(list[0].id);
           }
+          setBuildingsLoaded(true);
         },
         (err) => handleFirestoreError(err, OperationType.LIST, 'buildings')
       );
@@ -206,7 +229,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     async function loadAssignedBuildings() {
       const ids = userBuildingIdsKey ? userBuildingIdsKey.split('|').filter(Boolean) : [];
       if (ids.length === 0) {
-        if (!cancelled) setBuildings([]);
+        if (!cancelled) {
+          setBuildings([]);
+          setBuildingsLoaded(true);
+        }
         return;
       }
       const fetched: Building[] = [];
@@ -225,44 +251,58 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       if (cancelled) return;
       fetched.sort((a, b) => a.name.localeCompare(b.name));
       setBuildings(fetched);
-      if (fetched.length > 0 && !fetched.some((b) => b.id === activeBuildingId)) {
+      if (fetched.length > 0 && !fetched.some((b) => b.id === activeBuildingIdRef.current)) {
         switchBuilding(fetched[0].id);
       }
+      setBuildingsLoaded(true);
     }
 
     loadAssignedBuildings();
     return () => {
       cancelled = true;
     };
-  }, [isApproved, uid, isSuperAdmin, userBuildingIdsKey, activeBuildingId, switchBuilding]);
+  }, [isApproved, uid, isSuperAdmin, userBuildingIdsKey, switchBuilding]);
 
-  // Subscribe to active building's collections
+  // Subscribe to active building's collections concurrently and track live readiness
   useEffect(() => {
+    setReadyMap({
+      building: false,
+      shops: false,
+      tenants: false,
+      agreements: false,
+      templates: false,
+      payments: false,
+    });
+    setBuilding(null);
+    setShops([]);
+    setTenants([]);
+    setAgreements([]);
+    setTemplates([]);
+    setPayments([]);
+
     if (!isApproved || !uid || !activeBuildingId) {
-      setBuilding(null);
-      setShops([]);
-      setTenants([]);
-      setAgreements([]);
-      setTemplates([]);
-      setPayments([]);
-      setLoading(false);
       return;
     }
 
-    setLoading(true);
+    let cancelled = false;
     const bId = activeBuildingId;
+    const markReady = (key: keyof typeof readyMap) => {
+      if (cancelled) return;
+      setReadyMap((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+    };
 
     const unsubBuilding = onSnapshot(
       doc(db, 'buildings', bId),
       { includeMetadataChanges: true },
       (snap) => {
+        if (cancelled) return;
         setHasPendingWrites(snap.metadata.hasPendingWrites);
         if (snap.exists()) {
           setBuilding({ id: snap.id, ...(snap.data() as Omit<Building, 'id'>) });
         } else {
           setBuilding(null);
         }
-        setLoading(false);
+        markReady('building');
       },
       (err) => handleFirestoreError(err, OperationType.GET, `buildings/${bId}`)
     );
@@ -270,9 +310,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const unsubShops = onSnapshot(
       query(collection(db, 'buildings', bId, 'shops'), where('buildingId', '==', bId), limit(200)),
       (snap) => {
+        if (cancelled) return;
         const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Shop, 'id'>) }));
         list.sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }));
         setShops(list);
+        markReady('shops');
       },
       (err) => handleFirestoreError(err, OperationType.LIST, `buildings/${bId}/shops`)
     );
@@ -280,9 +322,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const unsubTenants = onSnapshot(
       query(collection(db, 'buildings', bId, 'tenants'), where('buildingId', '==', bId), limit(300)),
       (snap) => {
+        if (cancelled) return;
         const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Tenant, 'id'>) }));
         list.sort((a, b) => a.name.localeCompare(b.name));
         setTenants(list);
+        markReady('tenants');
       },
       (err) => handleFirestoreError(err, OperationType.LIST, `buildings/${bId}/tenants`)
     );
@@ -290,9 +334,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const unsubAgreements = onSnapshot(
       query(collection(db, 'buildings', bId, 'agreements'), where('buildingId', '==', bId), limit(500)),
       (snap) => {
+        if (cancelled) return;
         const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Agreement, 'id'>) }));
         list.sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''));
         setAgreements(list);
+        markReady('agreements');
       },
       (err) => handleFirestoreError(err, OperationType.LIST, `buildings/${bId}/agreements`)
     );
@@ -300,8 +346,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const unsubTemplates = onSnapshot(
       query(collection(db, 'buildings', bId, 'templates'), where('buildingId', '==', bId), limit(30)),
       (snap) => {
+        if (cancelled) return;
         const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LegalTemplate, 'id'>) }));
         setTemplates(list);
+        markReady('templates');
       },
       (err) => handleFirestoreError(err, OperationType.LIST, `buildings/${bId}/templates`)
     );
@@ -309,14 +357,17 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const unsubPayments = onSnapshot(
       query(collection(db, 'buildings', bId, 'payments'), where('buildingId', '==', bId), limit(500)),
       (snap) => {
+        if (cancelled) return;
         const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Payment, 'id'>) }));
         list.sort((a, b) => b.month.localeCompare(a.month));
         setPayments(list);
+        markReady('payments');
       },
       (err) => handleFirestoreError(err, OperationType.LIST, `buildings/${bId}/payments`)
     );
 
     return () => {
+      cancelled = true;
       unsubBuilding();
       unsubShops();
       unsubTenants();
@@ -325,6 +376,42 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       unsubPayments();
     };
   }, [isApproved, uid, activeBuildingId]);
+
+  const activeIdSettled =
+    buildings.length === 0 || buildings.some((b) => b.id === activeBuildingId);
+  const collectionDoneCount =
+    (readyMap.building ? 1 : 0) +
+    (readyMap.shops ? 1 : 0) +
+    (readyMap.tenants ? 1 : 0) +
+    (readyMap.agreements ? 1 : 0) +
+    (readyMap.templates ? 1 : 0) +
+    (readyMap.payments ? 1 : 0);
+
+  const loading =
+    Boolean(isApproved && uid) &&
+    (!buildingsLoaded ||
+      (Boolean(activeBuildingId) && (!activeIdSettled || collectionDoneCount < 6)));
+
+  const totalSteps = activeBuildingId ? 7 : 1;
+  const doneSteps = (buildingsLoaded ? 1 : 0) + (activeBuildingId ? collectionDoneCount : 0);
+  const loadingProgress = loading
+    ? Math.min(98, 45 + Math.round((doneSteps / totalSteps) * 53))
+    : 100;
+
+  let loadingStage = 'Workspace ready';
+  if (!buildingsLoaded || !activeIdSettled) {
+    loadingStage = 'Loading properties…';
+  } else if (activeBuildingId) {
+    if (!readyMap.building) {
+      loadingStage = 'Loading complex profile…';
+    } else if (!readyMap.shops || !readyMap.tenants) {
+      loadingStage = 'Loading shops & tenants…';
+    } else if (!readyMap.agreements || !readyMap.templates) {
+      loadingStage = 'Loading agreements & templates…';
+    } else if (!readyMap.payments) {
+      loadingStage = 'Syncing rent ledger…';
+    }
+  }
 
   // Members listener on active building (for Property Owners & Super Admin)
   useEffect(() => {
@@ -344,6 +431,78 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
     return unsubMembers;
   }, [isApproved, isAdmin, uid, activeBuildingId]);
+
+  // Activity log listener on active building (for Property Owners & Super Admin)
+  useEffect(() => {
+    if (!isApproved || !isAdmin || !uid || !activeBuildingId) {
+      setAuditEvents([]);
+      setAuditLoading(false);
+      return;
+    }
+
+    setAuditLoading(true);
+    const bId = activeBuildingId;
+    const unsubAudit = onSnapshot(
+      query(collection(db, 'buildings', bId, 'audit'), where('buildingId', '==', bId), limit(300)),
+      (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AuditEvent, 'id'>) }));
+        list.sort((a, b) => (b.at?.toMillis?.() ?? 0) - (a.at?.toMillis?.() ?? 0));
+        setAuditEvents(list);
+        setAuditLoading(false);
+      },
+      () => {
+        setAuditEvents([]);
+        setAuditLoading(false);
+      }
+    );
+
+    return unsubAudit;
+  }, [isApproved, isAdmin, uid, activeBuildingId]);
+
+  const fetchBuildingAuditEvents = useCallback(
+    async (targetBuildingId?: string): Promise<AuditEvent[]> => {
+      const bId = targetBuildingId || activeBuildingId;
+      if (!isApproved || !isAdmin || !uid || !bId) return [];
+      const snap = await getDocs(
+        query(collection(db, 'buildings', bId, 'audit'), where('buildingId', '==', bId), limit(300))
+      );
+      const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AuditEvent, 'id'>) }));
+      list.sort((a, b) => (b.at?.toMillis?.() ?? 0) - (a.at?.toMillis?.() ?? 0));
+      return list;
+    },
+    [isApproved, isAdmin, uid, activeBuildingId]
+  );
+
+  const recordAuditEvent = useCallback(
+    async (params: {
+      buildingId?: string;
+      action: string;
+      target: string;
+      targetId: string;
+      targetLabel?: string;
+      summary?: string;
+    }) => {
+      const bId = params.buildingId || activeBuildingId;
+      if (!user || !bId) return;
+      try {
+        await addDoc(collection(db, 'buildings', bId, 'audit'), {
+          buildingId: bId,
+          whoUid: user.uid,
+          whoEmail: (user.email ?? '').trim().toLowerCase().slice(0, 254),
+          whoName: clip(user.displayName || user.email?.split('@')[0] || 'User', 120),
+          action: clip(params.action, 60) || 'updated',
+          target: clip(params.target, 60) || 'record',
+          targetId: clip(params.targetId || bId, 128) || bId,
+          targetLabel: clip(params.targetLabel || '', 160),
+          summary: clip(params.summary || '', 400),
+          at: Timestamp.now(),
+        });
+      } catch {
+        // Best-effort audit recording should never block primary mutations
+      }
+    },
+    [user, activeBuildingId]
+  );
 
   // Super-Admin-only global access requests + legacy building requests listener
   useEffect(() => {
@@ -442,7 +601,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const displayName = (user.displayName || user.email?.split('@')[0] || 'Admin').slice(0, 120);
     const cleanName = clip(input.name, LIMITS.NAME_MAX) || 'New Complex';
     const cleanAddr = clip(input.address, LIMITS.ADDRESS_MAX) || 'Update address in Settings';
-    const cleanFloors = Math.max(1, Math.min(100, Math.round(input.floors || 2)));
+    const cleanFloors = Math.max(1, Math.min(100, Math.round(input.floors || 1)));
 
     try {
       await setDoc(doc(db, 'buildings', newId), {
@@ -455,7 +614,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
               name: displayName,
               fatherName: '',
               age: 0,
-              occupation: 'Business',
+              occupation: '',
               aadhaarMasked: '',
               panMasked: '',
               address: '',
@@ -463,11 +622,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             },
         defaults: {
           dueDay: building?.defaults.dueDay ?? 5,
-          noticeDays: building?.defaults.noticeDays ?? 60,
-          escalationPct: building?.defaults.escalationPct ?? 15,
+          noticeDays: building?.defaults.noticeDays ?? 0,
+          escalationPct: building?.defaults.escalationPct ?? 0,
           escalationYears: building?.defaults.escalationYears ?? 2,
           gst: building?.defaults.gst ?? false,
-          executionPlace: clip(input.executionPlace || building?.defaults.executionPlace || 'Hyderabad', LIMITS.PLACE_MAX),
+          executionPlace: clip(input.executionPlace || building?.defaults.executionPlace || '', LIMITS.PLACE_MAX),
         },
         createdBy: user.uid,
         updatedBy: user.uid,
@@ -535,6 +694,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       }
 
       await batch.commit();
+      await recordAuditEvent({
+        buildingId: newId,
+        action: 'created',
+        target: 'building',
+        targetId: newId,
+        targetLabel: cleanName,
+        summary: `Created premise "${cleanName}" (${cleanFloors} floor${cleanFloors === 1 ? '' : 's'})`,
+      });
       switchBuilding(newId);
       void refreshDirectory();
       return newId;
@@ -547,6 +714,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     if (!user || !activeBuildingId) return;
     const bId = activeBuildingId;
     const bRef = doc(db, 'buildings', bId);
+    const prev = building;
     const cleanName = clip(patch.name, LIMITS.NAME_MAX) || 'Commercial Complex';
     const payload = {
       name: cleanName,
@@ -563,10 +731,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         phone: clip(patch.ownerProfile.phone, 24),
       },
       defaults: {
-        dueDay: Math.max(1, Math.min(28, Math.round(patch.defaults.dueDay || 5))),
-        noticeDays: Math.max(0, Math.min(365, Math.round(patch.defaults.noticeDays || 60))),
-        escalationPct: Math.max(0, Math.min(100, Number(patch.defaults.escalationPct || 15))),
-        escalationYears: Math.max(1, Math.min(10, Math.round(patch.defaults.escalationYears || 2))),
+        dueDay: Math.max(1, Math.min(28, Math.round(patch.defaults.dueDay || 1))),
+        noticeDays: Math.max(0, Math.min(365, Math.round(patch.defaults.noticeDays ?? 0))),
+        escalationPct: Math.max(0, Math.min(100, Number(patch.defaults.escalationPct ?? 0))),
+        escalationYears: Math.max(1, Math.min(10, Math.round(patch.defaults.escalationYears || 1))),
         gst: Boolean(patch.defaults.gst),
         executionPlace: clip(patch.defaults.executionPlace, LIMITS.PLACE_MAX),
       },
@@ -587,6 +755,39 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           });
         }
       }
+
+      const bldChanged =
+        !prev ||
+        prev.name !== payload.name ||
+        prev.address !== payload.address ||
+        prev.floors !== payload.floors;
+      const ownerChanged =
+        !prev || JSON.stringify(prev.ownerProfile) !== JSON.stringify(payload.ownerProfile);
+      const defaultsChanged =
+        !prev || JSON.stringify(prev.defaults) !== JSON.stringify(payload.defaults);
+
+      const parts: string[] = [];
+      if (bldChanged) parts.push(`building info (${payload.name}, ${payload.floors} fl)`);
+      if (ownerChanged) parts.push(`owner KYC (${payload.ownerProfile.name || 'updated'})`);
+      if (defaultsChanged) {
+        parts.push(
+          `defaults (due day ${payload.defaults.dueDay}, escalation ${payload.defaults.escalationPct}%/${payload.defaults.escalationYears}y)`
+        );
+      }
+
+      await recordAuditEvent({
+        buildingId: bId,
+        action: 'updated',
+        target:
+          ownerChanged && !bldChanged && !defaultsChanged
+            ? 'owner'
+            : defaultsChanged && !bldChanged && !ownerChanged
+            ? 'defaults'
+            : 'building',
+        targetId: bId,
+        targetLabel: cleanName,
+        summary: parts.length > 0 ? `Updated ${parts.join(', ')}` : `Saved settings for "${cleanName}"`,
+      });
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `buildings/${bId}`);
     }
@@ -615,7 +816,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       updatedAt: Timestamp.now(),
     };
 
-    const isUpdate = Boolean(existingId && shops.some((x) => x.id === existingId));
+    const prevShop = existingId ? shops.find((x) => x.id === existingId) : undefined;
+    const isUpdate = Boolean(prevShop);
     try {
       if (isUpdate) {
         await updateDoc(ref, clean);
@@ -627,6 +829,38 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           createdAt: Timestamp.now(),
         });
       }
+
+      let summary = `${isUpdate ? 'Updated' : 'Added'} Shop ${clean.number} (${clean.floor}, ${clean.areaSqft} sq.ft., default rent ₹${clean.defaultRent.toLocaleString('en-IN')})`;
+      if (isUpdate && prevShop) {
+        const changes: string[] = [];
+        if (prevShop.number !== clean.number) changes.push(`no. ${prevShop.number} -> ${clean.number}`);
+        if (prevShop.floor !== clean.floor) changes.push(`floor ${prevShop.floor} -> ${clean.floor}`);
+        if (prevShop.areaSqft !== clean.areaSqft) changes.push(`area ${prevShop.areaSqft} -> ${clean.areaSqft} sq.ft.`);
+        if (prevShop.defaultRent !== clean.defaultRent) {
+          changes.push(`default rent ₹${prevShop.defaultRent.toLocaleString('en-IN')} -> ₹${clean.defaultRent.toLocaleString('en-IN')}`);
+        }
+        if (prevShop.defaultDeposit !== clean.defaultDeposit) {
+          changes.push(`default deposit ₹${prevShop.defaultDeposit.toLocaleString('en-IN')} -> ₹${clean.defaultDeposit.toLocaleString('en-IN')}`);
+        }
+        if (prevShop.municipalNo !== clean.municipalNo || prevShop.locality !== clean.locality) {
+          changes.push('municipal/locality details');
+        }
+        if (JSON.stringify(prevShop.boundaries) !== JSON.stringify(clean.boundaries)) {
+          changes.push('boundaries');
+        }
+        if (changes.length > 0) {
+          summary = `Updated Shop ${clean.number}: ${changes.join(', ')}`;
+        }
+      }
+
+      await recordAuditEvent({
+        buildingId: bId,
+        action: isUpdate ? 'updated' : 'created',
+        target: 'shop',
+        targetId: id,
+        targetLabel: `Shop ${clean.number}`,
+        summary,
+      });
       return id;
     } catch (err) {
       handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, `buildings/${bId}/shops/${id}`);
@@ -636,6 +870,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const deleteShop = async (shopId: string) => {
     const bId = activeBuildingId;
     if (!bId) return;
+    const prevShop = shops.find((s) => s.id === shopId);
     try {
       const [agrSnap, paySnap] = await Promise.all([
         getDocs(query(collection(db, 'buildings', bId, 'agreements'), where('buildingId', '==', bId), limit(500))),
@@ -656,6 +891,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         }
         await batch.commit();
       }
+      await recordAuditEvent({
+        buildingId: bId,
+        action: 'deleted',
+        target: 'shop',
+        targetId: shopId,
+        targetLabel: prevShop ? `Shop ${prevShop.number}` : shopId,
+        summary: `Deleted ${prevShop ? `Shop ${prevShop.number}` : 'shop'}${matchingAgrIds.size > 0 ? ` and ${matchingAgrIds.size} linked agreement(s)` : ''}`,
+      });
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `buildings/${bId}/shops/${shopId}`);
     }
@@ -686,7 +929,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       updatedAt: Timestamp.now(),
     };
 
-    const isUpdate = Boolean(existingId && tenants.some((x) => x.id === existingId));
+    const prevTenant = existingId ? tenants.find((x) => x.id === existingId) : undefined;
+    const isUpdate = Boolean(prevTenant);
     try {
       if (isUpdate) {
         await updateDoc(ref, clean);
@@ -698,6 +942,27 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           createdAt: Timestamp.now(),
         });
       }
+
+      let summary = `${isUpdate ? 'Updated' : 'Added'} tenant "${clean.name}" (${clean.rep.idType}, ${clean.phone})`;
+      if (isUpdate && prevTenant) {
+        const changes: string[] = [];
+        if (prevTenant.name !== clean.name) changes.push('legal name');
+        if (prevTenant.phone !== clean.phone) changes.push(`phone ${prevTenant.phone} -> ${clean.phone}`);
+        if (prevTenant.address !== clean.address) changes.push('address');
+        if (prevTenant.rep.name !== clean.rep.name || prevTenant.rep.idType !== clean.rep.idType || prevTenant.rep.idFull !== clean.rep.idFull || prevTenant.rep.panNo !== clean.rep.panNo) {
+          changes.push(`KYC / ${clean.rep.idType}`);
+        }
+        if (changes.length > 0) summary = `Updated "${clean.name}": ${changes.join(', ')}`;
+      }
+
+      await recordAuditEvent({
+        buildingId: bId,
+        action: isUpdate ? 'updated' : 'created',
+        target: 'tenant',
+        targetId: id,
+        targetLabel: clean.name,
+        summary,
+      });
       return id;
     } catch (err) {
       handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, `buildings/${bId}/tenants/${id}`);
@@ -707,6 +972,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const deleteTenant = async (tenantId: string) => {
     const bId = activeBuildingId;
     if (!bId) return;
+    const prevTenant = tenants.find((t) => t.id === tenantId);
     try {
       const [agrSnap, paySnap] = await Promise.all([
         getDocs(query(collection(db, 'buildings', bId, 'agreements'), where('buildingId', '==', bId), limit(500))),
@@ -727,6 +993,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         }
         await batch.commit();
       }
+      await recordAuditEvent({
+        buildingId: bId,
+        action: 'deleted',
+        target: 'tenant',
+        targetId: tenantId,
+        targetLabel: prevTenant?.name || tenantId,
+        summary: `Deleted tenant "${prevTenant?.name || tenantId}"${matchingAgrIds.size > 0 ? ` and ${matchingAgrIds.size} linked agreement(s)` : ''}`,
+      });
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `buildings/${bId}/tenants/${tenantId}`);
     }
@@ -754,12 +1028,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       deposit: Math.max(0, Math.min(1000000000, Math.round(agr.deposit || 0))),
       depositInWords: clip(agr.depositInWords, 240),
       depositMode: clip(agr.depositMode, 80),
-      dueDay: Math.max(1, Math.min(28, Math.round(agr.dueDay || 5))),
-      noticeDays: Math.max(0, Math.min(365, Math.round(agr.noticeDays || 60))),
-      escalationPct: Math.max(0, Math.min(100, Number(agr.escalationPct || 0))),
-      escalationYears: Math.max(1, Math.min(10, Math.round(agr.escalationYears || 2))),
+      dueDay: Math.max(1, Math.min(28, Math.round(agr.dueDay || 1))),
+      noticeDays: Math.max(0, Math.min(365, Math.round(agr.noticeDays ?? 0))),
+      escalationPct: Math.max(0, Math.min(100, Number(agr.escalationPct ?? 0))),
+      escalationYears: Math.max(1, Math.min(10, Math.round(agr.escalationYears || 1))),
       hireRent: Math.max(0, Math.min(100000000, Math.round(agr.hireRent || 0))),
-      hireEscalationPct: Math.max(0, Math.min(100, Number(agr.hireEscalationPct || 0))),
+      hireEscalationPct: Math.max(0, Math.min(100, Number(agr.hireEscalationPct ?? 0))),
       permittedUse: clip(agr.permittedUse, LIMITS.PERMITTED_USE_MAX),
       addons: {
         furniture: Boolean(agr.addons.furniture),
@@ -785,7 +1059,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       updatedAt: Timestamp.now(),
     };
 
-    const isUpdate = Boolean(existingId && agreements.some((x) => x.id === existingId));
+    const prevAgr = existingId ? agreements.find((x) => x.id === existingId) : undefined;
+    const isUpdate = Boolean(prevAgr);
+    const shopObj = shops.find((s) => s.id === clean.shopId);
+    const tenantObj = tenants.find((t) => t.id === clean.tenantId);
+    const agrLabel = `${shopObj ? `Shop ${shopObj.number}` : 'Shop'} · ${tenantObj?.name || 'Tenant'}`;
+
     try {
       if (isUpdate) {
         await updateDoc(ref, clean);
@@ -797,6 +1076,41 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           createdAt: Timestamp.now(),
         });
       }
+
+      let summary = `Created ${clean.status} deed (${clean.termYears}y, rent ₹${clean.rent.toLocaleString('en-IN')}/mo, deposit ₹${clean.deposit.toLocaleString('en-IN')})`;
+      if (isUpdate && prevAgr) {
+        const changes: string[] = [];
+        if (prevAgr.status !== clean.status) changes.push(`status ${prevAgr.status} -> ${clean.status}`);
+        if (prevAgr.rent !== clean.rent) {
+          changes.push(`rent ₹${prevAgr.rent.toLocaleString('en-IN')} -> ₹${clean.rent.toLocaleString('en-IN')}`);
+        }
+        if (prevAgr.deposit !== clean.deposit) {
+          changes.push(`deposit ₹${prevAgr.deposit.toLocaleString('en-IN')} -> ₹${clean.deposit.toLocaleString('en-IN')}`);
+        }
+        if (prevAgr.hireRent !== clean.hireRent) {
+          changes.push(`hire ₹${prevAgr.hireRent.toLocaleString('en-IN')} -> ₹${clean.hireRent.toLocaleString('en-IN')}`);
+        }
+        if (prevAgr.startDate !== clean.startDate || prevAgr.termYears !== clean.termYears) {
+          changes.push(`term ${clean.termYears}y (${clean.startDate} to ${clean.endDate})`);
+        }
+        if (prevAgr.escalationPct !== clean.escalationPct || prevAgr.escalationYears !== clean.escalationYears) {
+          changes.push(`escalation ${clean.escalationPct}%/${clean.escalationYears}y`);
+        }
+        if (clean.terminationReason && prevAgr.terminationReason !== clean.terminationReason) {
+          changes.push(`termination reason: ${clean.terminationReason}`);
+        }
+        if (changes.length > 0) summary = `Updated agreement: ${changes.join(', ')}`;
+        else summary = `Updated agreement terms for ${agrLabel}`;
+      }
+
+      await recordAuditEvent({
+        buildingId: bId,
+        action: isUpdate ? 'updated' : 'created',
+        target: 'agreement',
+        targetId: id,
+        targetLabel: agrLabel,
+        summary,
+      });
       return id;
     } catch (err) {
       handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, `buildings/${bId}/agreements/${id}`);
@@ -806,6 +1120,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const deleteAgreement = async (agreementId: string) => {
     const bId = activeBuildingId;
     if (!bId) return;
+    const prevAgr = agreements.find((a) => a.id === agreementId);
+    const shopObj = prevAgr ? shops.find((s) => s.id === prevAgr.shopId) : undefined;
+    const tenantObj = prevAgr ? tenants.find((t) => t.id === prevAgr.tenantId) : undefined;
+    const agrLabel = prevAgr
+      ? `${shopObj ? `Shop ${shopObj.number}` : 'Shop'} · ${tenantObj?.name || 'Tenant'}`
+      : agreementId;
     try {
       const paySnap = await getDocs(
         query(collection(db, 'buildings', bId, 'payments'), where('buildingId', '==', bId), limit(500))
@@ -821,6 +1141,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         }
         await batch.commit();
       }
+      await recordAuditEvent({
+        buildingId: bId,
+        action: 'deleted',
+        target: 'agreement',
+        targetId: agreementId,
+        targetLabel: agrLabel,
+        summary: `Deleted agreement ${agrLabel}`,
+      });
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `buildings/${bId}/agreements/${agreementId}`);
     }
@@ -831,6 +1159,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const bId = activeBuildingId;
     const tplId = clip(tpl.id, 128).replace(/[^a-zA-Z0-9_-]/g, '_') || makeId('tpl');
     const tplRef = doc(db, 'buildings', bId, 'templates', tplId);
+    const existed = templates.some((t) => t.id === tplId);
     const nextVersion = Math.max(1, Math.round(tpl.version || 1));
     const versionId = `v${nextVersion}_${Date.now().toString(36)}`;
     const versionRef = doc(db, 'buildings', bId, 'templates', tplId, 'versions', versionId);
@@ -877,6 +1206,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       });
 
       await batch.commit();
+      await recordAuditEvent({
+        buildingId: bId,
+        action: note.startsWith('Restored from') ? 'restored' : existed ? 'updated' : 'created',
+        target: 'template',
+        targetId: tplId,
+        targetLabel: cleanName,
+        summary: note || `Saved ${cleanName} v${nextVersion} (${tpl.type})`,
+      });
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `buildings/${bId}/templates/${tplId}`);
     }
@@ -887,6 +1224,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     if (templateId === 'lease' || templateId === 'hire' || templateId === 'addendum') {
       throw new Error('Built-in system templates cannot be deleted.');
     }
+    const prevTpl = templates.find((t) => t.id === templateId);
     try {
       const vSnap = await getDocs(
         query(collection(db, 'buildings', bId, 'templates', templateId, 'versions'), where('buildingId', '==', bId), limit(100))
@@ -897,6 +1235,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       }
       batch.delete(doc(db, 'buildings', bId, 'templates', templateId));
       await batch.commit();
+      await recordAuditEvent({
+        buildingId: bId,
+        action: 'deleted',
+        target: 'template',
+        targetId: templateId,
+        targetLabel: prevTpl?.name || templateId,
+        summary: `Deleted template "${prevTpl?.name || templateId}"`,
+      });
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `buildings/${bId}/templates/${templateId}`);
     }
@@ -961,6 +1307,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       updatedBy: user.uid,
       updatedAt: Timestamp.now(),
     };
+    const agrObj = agreements.find((a) => a.id === payment.agreementId);
+    const shopObj = agrObj ? shops.find((s) => s.id === agrObj.shopId) : undefined;
+    const tenantObj = agrObj ? tenants.find((t) => t.id === agrObj.tenantId) : undefined;
+    const payLabel = `${shopObj ? `Shop ${shopObj.number}` : 'Rent'} · ${clean.month}`;
     try {
       if (existingId) {
         await updateDoc(ref, clean);
@@ -973,6 +1323,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           createdAt: Timestamp.now(),
         });
       }
+      await recordAuditEvent({
+        buildingId: bId,
+        action: existingId ? 'updated' : 'created',
+        target: 'payment',
+        targetId: id,
+        targetLabel: payLabel,
+        summary: `${existingId ? 'Updated' : 'Recorded'} ₹${clean.received.toLocaleString('en-IN')} / ₹${clean.due.toLocaleString('en-IN')}${tenantObj ? ` (${tenantObj.name})` : ''}${clean.mode ? ` via ${clean.mode}` : ''}`,
+      });
       return id;
     } catch (err) {
       handleFirestoreError(err, existingId ? OperationType.UPDATE : OperationType.CREATE, `buildings/${bId}/payments/${id}`);
@@ -981,8 +1339,19 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
   const deletePayment = async (paymentId: string) => {
     const bId = activeBuildingId;
+    const prevPay = payments.find((p) => p.id === paymentId);
     try {
       await deleteDoc(doc(db, 'buildings', bId, 'payments', paymentId));
+      await recordAuditEvent({
+        buildingId: bId,
+        action: 'deleted',
+        target: 'payment',
+        targetId: paymentId,
+        targetLabel: prevPay ? `Payment ${prevPay.month}` : paymentId,
+        summary: prevPay
+          ? `Deleted payment record for ${prevPay.month} (₹${prevPay.received.toLocaleString('en-IN')})`
+          : 'Deleted payment entry',
+      });
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `buildings/${bId}/payments/${paymentId}`);
     }
@@ -1119,6 +1488,29 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       }
 
       await batch.commit();
+      for (const b of buildings) {
+        const prevHad = existingMemberIds.has(b.id);
+        const nextRole = selectedMap.get(b.id);
+        if (nextRole) {
+          await recordAuditEvent({
+            buildingId: b.id,
+            action: prevHad ? 'updated' : 'approved',
+            target: 'member',
+            targetId: targetUser.uid,
+            targetLabel: cleanDisplayName,
+            summary: `${prevHad ? 'Updated access' : 'Granted access'} for ${cleanDisplayName} (${cleanEmail}) as ${nextRole === 'admin' ? 'Property Owner' : 'Team Helper'}`,
+          });
+        } else if (prevHad) {
+          await recordAuditEvent({
+            buildingId: b.id,
+            action: isRejected ? 'rejected' : 'deleted',
+            target: 'member',
+            targetId: targetUser.uid,
+            targetLabel: cleanDisplayName,
+            summary: `Removed ${cleanDisplayName} (${cleanEmail}) from ${b.name}`,
+          });
+        }
+      }
       void refreshDirectory();
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `accessRequests/${targetUser.uid}`);
@@ -1177,6 +1569,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         });
       }
       await batch.commit();
+      await recordAuditEvent({
+        buildingId: bId,
+        action: 'updated',
+        target: 'member',
+        targetId: memberUid,
+        targetLabel: target.displayName,
+        summary: `Changed ${target.displayName} role from ${target.role === 'admin' ? 'Owner' : 'Helper'} to ${role === 'admin' ? 'Property Owner' : 'Team Helper'}`,
+      });
       void refreshDirectory();
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `buildings/${bId}/members/${memberUid}`);
@@ -1186,11 +1586,21 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const removeMember = async (memberUid: string) => {
     if (!user || !isSuperAdmin || memberUid === user.uid || !activeBuildingId) return;
     const bId = activeBuildingId;
+    const target = members.find((m) => m.uid === memberUid);
     try {
       const batch = writeBatch(db);
       batch.delete(doc(db, 'buildings', bId, 'members', memberUid));
       batch.delete(doc(db, 'users', memberUid, 'buildings', bId));
       await batch.commit();
+
+      await recordAuditEvent({
+        buildingId: bId,
+        action: 'deleted',
+        target: 'member',
+        targetId: memberUid,
+        targetLabel: target?.displayName || memberUid,
+        summary: `Removed ${target?.displayName || 'member'} (${target?.email || memberUid}) from ${building?.name || 'building'}`,
+      });
 
       const remaining = await getDocs(collection(db, 'users', memberUid, 'buildings'));
       if (remaining.empty) {
@@ -1300,6 +1710,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         aCount++;
       }
     }
+    await recordAuditEvent({
+      buildingId: activeBuildingId,
+      action: 'restored',
+      target: 'backup',
+      targetId: activeBuildingId,
+      targetLabel: building?.name || 'JSON Restore',
+      summary: `Restored backup (${sCount} shops, ${tCount} tenants, ${aCount} agreements)`,
+    });
     return { shops: sCount, tenants: tCount, agreements: aCount };
   };
 
@@ -1330,6 +1748,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     for (const req of legacyRequests) {
       await deleteDoc(doc(db, 'buildings', bId, 'requests', req.uid));
     }
+    await recordAuditEvent({
+      buildingId: bId,
+      action: 'deleted',
+      target: 'backup',
+      targetId: bId,
+      targetLabel: building?.name || bId,
+      summary: 'Cleared all shops, tenants, agreements, payments, and custom templates',
+    });
   };
 
   const deleteBuilding = async (buildingId: string) => {
@@ -1415,6 +1841,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     <DataContext.Provider
       value={{
         loading,
+        loadingProgress,
+        loadingStage,
         hasPendingWrites,
         buildings,
         activeBuildingId,
@@ -1427,7 +1855,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         members,
         requests,
         buildingMembersMap,
+        auditEvents,
+        auditLoading,
         switchBuilding,
+        fetchBuildingAuditEvents,
         createBuilding,
         saveBuilding,
         deleteBuilding,

@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { acquireScrollLock } from '../utils/scrollLock';
 
 export interface ModalShellProps {
   onClose: () => void;
@@ -32,13 +33,17 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   children,
 }) => {
   useEffect(() => {
+    const releaseLock = acquireScrollLock();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !closeDisabled) {
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      releaseLock();
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [onClose, closeDisabled]);
 
   const modalContent = (
@@ -48,7 +53,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
       onClick={() => {
         if (!closeDisabled) onClose();
       }}
-      className={`fixed inset-0 ${zIndexClass} flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-[2px] modal-backdrop-safe animate-backdrop-in`}
+      className={`fixed inset-0 ${zIndexClass} flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-[2px] modal-backdrop-safe animate-backdrop-in overscroll-none`}
     >
       <div
         onClick={(e) => e.stopPropagation()}

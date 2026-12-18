@@ -25,6 +25,8 @@ export type AgreementStatus = 'draft' | 'active' | 'ended' | 'terminated';
 export type EffectiveAgreementStatus = AgreementStatus | 'expiring';
 export type ShopStatus = 'occupied' | 'expiring' | 'vacant';
 export type TemplateType = 'lease' | 'hire' | 'addendum' | 'custom';
+export const PRIMARY_ID_TYPES = ['Aadhaar', 'Driving Licence', 'Passport', 'Voter ID'] as const;
+export type PrimaryIdType = (typeof PRIMARY_ID_TYPES)[number];
 
 export interface OwnerProfile {
   name: string;
@@ -116,7 +118,7 @@ export interface TenantRep {
   name: string;
   fatherName: string;
   age: number;
-  idType: 'Aadhaar' | 'PAN' | 'Other';
+  idType: PrimaryIdType | 'PAN' | 'Other';
   idMasked: string;
   idFull: string;
   panNo?: string;
@@ -256,9 +258,12 @@ export interface AuditEvent {
   buildingId: string;
   whoUid: string;
   whoEmail: string;
+  whoName?: string;
   action: string;
   target: string;
   targetId: string;
+  targetLabel?: string;
+  summary?: string;
   at?: Timestamp;
 }
 

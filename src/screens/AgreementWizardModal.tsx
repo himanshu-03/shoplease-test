@@ -15,11 +15,13 @@ import {
 import { useData } from '../contexts/DataContext';
 import { LegalDocumentPreview } from '../components/LegalDocumentPreview';
 import { ModalShell } from '../components/ModalShell';
+import { NumericInput } from '../components/NumericInput';
 import type { Agreement, Tenant } from '../types';
 import {
   calculateLeaseEndDate,
   computeEscalationSchedule,
   computeShopStatus,
+  formatDateCompactDMY,
   formatDateDisplay,
   formatINR,
   maskIdNumber,
@@ -88,12 +90,12 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
   const { building, shops, tenants, templates, saveTenant, saveAgreement, agreements } = useData();
 
   const defaults = building?.defaults ?? {
-    dueDay: 5,
-    noticeDays: 60,
-    escalationPct: 15,
-    escalationYears: 2,
+    dueDay: 0,
+    noticeDays: 0,
+    escalationPct: 0,
+    escalationYears: 0,
     gst: false,
-    executionPlace: 'Hyderabad',
+    executionPlace: '',
   };
 
   const mergedTemplates = useMemo(() => buildMergedTemplates(templates), [templates]);
@@ -164,12 +166,12 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
     rep: {
       name: '',
       fatherName: '',
-      age: 35,
+      age: 0,
       idType: 'Aadhaar',
       idMasked: '',
       idFull: '',
       panNo: '',
-      occupation: 'Business',
+      occupation: '',
     },
     address: '',
     phone: '',
@@ -177,10 +179,10 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
   });
 
   const initialStart = initialAgreement?.startDate || todayISO();
-  const initialYears = initialAgreement?.termYears || 6;
-  const initialRent = initialAgreement?.rent ?? firstShop?.defaultRent ?? 3000;
-  const initialDeposit = initialAgreement?.deposit ?? firstShop?.defaultDeposit ?? 50000;
-  const initialHireRent = initialAgreement?.hireRent ?? 12000;
+  const initialYears = initialAgreement?.termYears ?? 0;
+  const initialRent = initialAgreement?.rent ?? firstShop?.defaultRent ?? 0;
+  const initialDeposit = initialAgreement?.deposit ?? firstShop?.defaultDeposit ?? 0;
+  const initialHireRent = initialAgreement?.hireRent ?? 0;
 
   const primaryInitialId =
     initialSelectedIds.find((id) => id !== 'hire') || initialSelectedIds[0] || 'lease';
@@ -195,15 +197,20 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
     leaseTemplateId: primaryInitialId,
     templateVersion: initialAgreement?.templateVersion || initialTpl?.version || 1,
     executionDate: initialAgreement?.executionDate || todayISO(),
-    executionPlace: initialAgreement?.executionPlace || defaults.executionPlace || 'Secunderabad',
+    executionPlace: initialAgreement?.executionPlace ?? defaults.executionPlace ?? '',
     startDate: initialStart,
     termYears: initialYears,
-    endDate: initialAgreement?.endDate || calculateLeaseEndDate(initialStart, initialYears),
+    endDate:
+      initialAgreement?.endDate ||
+      (initialYears > 0 ? calculateLeaseEndDate(initialStart, initialYears) : ''),
     rent: initialRent,
-    rentInWords: initialAgreement?.rentInWords || numberToIndianWords(initialRent),
+    rentInWords:
+      initialAgreement?.rentInWords || (initialRent > 0 ? numberToIndianWords(initialRent) : ''),
     deposit: initialDeposit,
-    depositInWords: initialAgreement?.depositInWords || numberToIndianWords(initialDeposit),
-    depositMode: initialAgreement?.depositMode || 'RTGS',
+    depositInWords:
+      initialAgreement?.depositInWords ||
+      (initialDeposit > 0 ? numberToIndianWords(initialDeposit) : ''),
+    depositMode: initialAgreement?.depositMode || '',
     dueDay: initialAgreement?.dueDay ?? defaults.dueDay,
     noticeDays: initialAgreement?.noticeDays ?? defaults.noticeDays,
     escalationPct: initialAgreement?.escalationPct ?? defaults.escalationPct,
@@ -225,9 +232,7 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
           { name: '', address: '' },
         ],
     customFieldValues: {
-      electricity_board: 'TSSPDCL',
-      municipal_body: 'GHMC',
-      hire_rent_in_words: numberToIndianWords(initialHireRent),
+      ...(initialHireRent > 0 ? { hire_rent_in_words: numberToIndianWords(initialHireRent) } : {}),
       ...(initialAgreement?.customFieldValues || {}),
       selected_template_ids: initialSelectedIds.join(','),
     },
@@ -289,7 +294,16 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
   const selectedTenant = tenants.find((t) => t.id === form.tenantId) || null;
 
   const updateStartAndYears = (nextStart: string, nextYears: number) => {
-    const safeYears = Math.max(1, Math.min(99, Math.round(nextYears || 1)));
+    if (!Number.isFinite(nextYears) || nextYears <= 0) {
+      setForm((f) => ({
+        ...f,
+        startDate: nextStart,
+        termYears: 0,
+        endDate: '',
+      }));
+      return;
+    }
+    const safeYears = Math.max(1, Math.min(99, Math.round(nextYears)));
     setForm((f) => ({
       ...f,
       startDate: nextStart,
@@ -300,12 +314,20 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
 
   const updateRent = (nextRent: number) => {
     const val = Math.max(0, Math.round(nextRent || 0));
-    setForm((f) => ({ ...f, rent: val, rentInWords: numberToIndianWords(val) }));
+    setForm((f) => ({
+      ...f,
+      rent: val,
+      rentInWords: val > 0 ? numberToIndianWords(val) : '',
+    }));
   };
 
   const updateDeposit = (nextDep: number) => {
     const val = Math.max(0, Math.round(nextDep || 0));
-    setForm((f) => ({ ...f, deposit: val, depositInWords: numberToIndianWords(val) }));
+    setForm((f) => ({
+      ...f,
+      deposit: val,
+      depositInWords: val > 0 ? numberToIndianWords(val) : '',
+    }));
   };
 
   const updateHireRent = (nextHire: number) => {
@@ -315,7 +337,7 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
       hireRent: val,
       customFieldValues: {
         ...(f.customFieldValues || {}),
-        hire_rent_in_words: numberToIndianWords(val),
+        hire_rent_in_words: val > 0 ? numberToIndianWords(val) : '',
       },
     }));
   };
@@ -329,9 +351,9 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
       ...(s && !editingId && !renewingOldId
         ? {
             rent: s.defaultRent,
-            rentInWords: numberToIndianWords(s.defaultRent),
+            rentInWords: s.defaultRent > 0 ? numberToIndianWords(s.defaultRent) : '',
             deposit: s.defaultDeposit,
-            depositInWords: numberToIndianWords(s.defaultDeposit),
+            depositInWords: s.defaultDeposit > 0 ? numberToIndianWords(s.defaultDeposit) : '',
           }
         : {}),
     }));
@@ -585,7 +607,7 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
         idFull: rawId,
         idMasked: maskIdNumber(rawId),
         panNo: (newTenantForm.rep.panNo || '').trim().toUpperCase(),
-        occupation: (newTenantForm.rep.occupation || 'Business').trim(),
+        occupation: (newTenantForm.rep.occupation || '').trim(),
       },
     };
     const missing = getMissingTenantFields(tenantPayload);
@@ -966,7 +988,7 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                     }`}
                   />
                   {form.executionPlace && validatePersonName(form.executionPlace, 'Execution City') && (
-                    <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">
                       {validatePersonName(form.executionPlace, 'Execution City')}
                     </p>
                   )}
@@ -990,13 +1012,12 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                     Term (Years) *
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     required
-                    min={1}
-                    max={99}
+                    maxValue={99}
                     value={form.termYears}
-                    onChange={(e) => updateStartAndYears(form.startDate, Number(e.target.value))}
+                    onValueChange={(val) => updateStartAndYears(form.startDate, val)}
+                    placeholder="e.g. 6"
                     className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
                   />
                 </div>
@@ -1021,41 +1042,55 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                       <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                         Monthly Rent (₹) *
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
                         required
-                        min={1}
                         value={form.rent}
-                        onChange={(e) => updateRent(Number(e.target.value))}
+                        onValueChange={updateRent}
+                        placeholder="e.g. 3000"
                         className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
                       />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-xs font-medium text-slate-500 dark:text-slate-400">
+                        Rent in Words (Reference)
+                      </label>
                       <input
                         type="text"
+                        readOnly
+                        tabIndex={-1}
+                        aria-readonly="true"
                         value={form.rentInWords}
-                        onChange={(e) => setForm((f) => ({ ...f, rentInWords: e.target.value }))}
-                        placeholder="Rent in words"
-                        className="w-full min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1 text-xs"
+                        placeholder="e.g. Rupees Three Thousand only"
+                        className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900/70 text-slate-500 dark:text-slate-400 px-3 py-2 text-xs cursor-default select-none focus:outline-none"
                       />
                     </div>
+                  </div>
 
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                         Security Deposit (₹) *
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
                         required
-                        min={1}
                         value={form.deposit}
-                        onChange={(e) => updateDeposit(Number(e.target.value))}
+                        onValueChange={updateDeposit}
+                        placeholder="e.g. 50000"
                         className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
                       />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="block text-xs font-medium text-slate-500 dark:text-slate-400">
+                        Deposit in Words (Reference)
+                      </label>
                       <input
                         type="text"
+                        readOnly
+                        tabIndex={-1}
+                        aria-readonly="true"
                         value={form.depositInWords}
-                        onChange={(e) => setForm((f) => ({ ...f, depositInWords: e.target.value }))}
-                        placeholder="Deposit in words"
-                        className="w-full min-h-[36px] rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-2.5 py-1 text-xs"
+                        placeholder="e.g. Rupees Fifty Thousand only"
+                        className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900/70 text-slate-500 dark:text-slate-400 px-3 py-2 text-xs cursor-default select-none focus:outline-none"
                       />
                     </div>
                   </div>
@@ -1078,7 +1113,7 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                         }`}
                       />
                       {form.depositMode && validateLegalName(form.depositMode, 'Deposit Mode') && (
-                        <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">
+                        <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">
                           {validateLegalName(form.depositMode, 'Deposit Mode')}
                         </p>
                       )}
@@ -1091,7 +1126,7 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                         type="text"
                         required
                         placeholder="e.g. TSSPDCL"
-                        value={form.customFieldValues?.electricity_board ?? 'TSSPDCL'}
+                        value={form.customFieldValues?.electricity_board ?? ''}
                         onChange={(e) =>
                           setForm((f) => ({
                             ...f,
@@ -1110,7 +1145,7 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                       />
                       {form.customFieldValues?.electricity_board &&
                         validateSafeCode(form.customFieldValues?.electricity_board, 'Electricity Board', 2) && (
-                          <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">
+                          <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">
                             {validateSafeCode(form.customFieldValues?.electricity_board, 'Electricity Board', 2)}
                           </p>
                         )}
@@ -1123,7 +1158,7 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                         type="text"
                         required
                         placeholder="e.g. GHMC"
-                        value={form.customFieldValues?.municipal_body ?? 'GHMC'}
+                        value={form.customFieldValues?.municipal_body ?? ''}
                         onChange={(e) =>
                           setForm((f) => ({
                             ...f,
@@ -1142,7 +1177,7 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                       />
                       {form.customFieldValues?.municipal_body &&
                         validateSafeCode(form.customFieldValues?.municipal_body, 'Municipal Authority', 2) && (
-                          <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">
+                          <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">
                             {validateSafeCode(form.customFieldValues?.municipal_body, 'Municipal Authority', 2)}
                           </p>
                         )}
@@ -1156,13 +1191,12 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                     Due Day (1–28) *
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     required
-                    min={1}
-                    max={28}
+                    maxValue={28}
                     value={form.dueDay}
-                    onChange={(e) => setForm((f) => ({ ...f, dueDay: Number(e.target.value) }))}
+                    onValueChange={(val) => setForm((f) => ({ ...f, dueDay: val }))}
+                    placeholder="e.g. 5"
                     className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
                   />
                 </div>
@@ -1170,13 +1204,13 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                     Notice (Days) *
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     required
-                    min={0}
-                    max={365}
+                    maxValue={365}
+                    emptyWhenZero={false}
                     value={form.noticeDays}
-                    onChange={(e) => setForm((f) => ({ ...f, noticeDays: Number(e.target.value) }))}
+                    onValueChange={(val) => setForm((f) => ({ ...f, noticeDays: val }))}
+                    placeholder="e.g. 60"
                     className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
                   />
                 </div>
@@ -1184,13 +1218,14 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                     Escalation % *
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     required
-                    min={0}
-                    max={100}
+                    allowDecimal
+                    maxValue={100}
+                    emptyWhenZero={false}
                     value={form.escalationPct}
-                    onChange={(e) => setForm((f) => ({ ...f, escalationPct: Number(e.target.value) }))}
+                    onValueChange={(val) => setForm((f) => ({ ...f, escalationPct: val }))}
+                    placeholder="e.g. 15"
                     className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
                   />
                 </div>
@@ -1198,13 +1233,12 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                     Every (Years) *
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     required
-                    min={1}
-                    max={10}
+                    maxValue={10}
                     value={form.escalationYears}
-                    onChange={(e) => setForm((f) => ({ ...f, escalationYears: Number(e.target.value) }))}
+                    onValueChange={(val) => setForm((f) => ({ ...f, escalationYears: val }))}
+                    placeholder="e.g. 2"
                     className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
                   />
                 </div>
@@ -1230,7 +1264,7 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                   }`}
                 />
                 {form.permittedUse && validateAddress(form.permittedUse, 'Permitted Business Use', 3) && (
-                  <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">
+                  <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">
                     {validateAddress(form.permittedUse, 'Permitted Business Use', 3)}
                   </p>
                 )}
@@ -1268,53 +1302,46 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                       <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                         Monthly Hire Charge (₹) *
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
                         required
-                        min={1}
                         value={form.hireRent}
-                        onChange={(e) => updateHireRent(Number(e.target.value))}
+                        onValueChange={updateHireRent}
+                        placeholder="e.g. 12000"
                         className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
-                        Hire Escalation (%) every {form.escalationYears} yr(s) *
+                      <label className="block text-xs font-medium text-slate-500 dark:text-slate-400">
+                        Hire Charge in Words (Reference)
                       </label>
                       <input
-                        type="number"
-                        required
-                        min={0}
-                        max={100}
-                        value={form.hireEscalationPct}
-                        onChange={(e) => setForm((f) => ({ ...f, hireEscalationPct: Number(e.target.value) }))}
-                        className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
+                        type="text"
+                        readOnly
+                        tabIndex={-1}
+                        aria-readonly="true"
+                        value={form.customFieldValues?.hire_rent_in_words ?? ''}
+                        placeholder="e.g. Rupees Twelve Thousand only"
+                        className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900/70 text-slate-500 dark:text-slate-400 px-3 py-2 text-xs cursor-default select-none focus:outline-none"
                       />
                     </div>
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
-                      Hire Charge in Words *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={
-                        form.customFieldValues?.hire_rent_in_words ?? numberToIndianWords(form.hireRent)
-                      }
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          customFieldValues: {
-                            ...(f.customFieldValues || {}),
-                            hire_rent_in_words: e.target.value,
-                          },
-                        }))
-                      }
-                      placeholder="e.g. Rupees Twelve Thousand Only"
-                      className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+                        Hire Escalation (%) every {form.escalationYears || '—'} yr(s) *
+                      </label>
+                      <NumericInput
+                        required
+                        allowDecimal
+                        maxValue={100}
+                        emptyWhenZero={false}
+                        value={form.hireEscalationPct}
+                        onValueChange={(val) => setForm((f) => ({ ...f, hireEscalationPct: val }))}
+                        placeholder="e.g. 15"
+                        className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
+                      />
+                    </div>
                   </div>
                 </div>
               )}
@@ -1335,21 +1362,40 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                         <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                           {cf.label} {cf.required ? '*' : ''}
                         </label>
-                        <input
-                          type={cf.inputType}
-                          required={cf.required}
-                          value={form.customFieldValues?.[cf.key] ?? ''}
-                          onChange={(e) =>
-                            setForm((f) => ({
-                              ...f,
-                              customFieldValues: {
-                                ...(f.customFieldValues || {}),
-                                [cf.key]: e.target.value,
-                              },
-                            }))
-                          }
-                          className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-                        />
+                        {cf.inputType === 'number' ? (
+                          <NumericInput
+                            allowDecimal
+                            required={cf.required}
+                            value={Number(form.customFieldValues?.[cf.key] || 0)}
+                            onValueChange={(val) =>
+                              setForm((f) => ({
+                                ...f,
+                                customFieldValues: {
+                                  ...(f.customFieldValues || {}),
+                                  [cf.key]: val > 0 ? String(val) : '',
+                                },
+                              }))
+                            }
+                            placeholder={`e.g. Enter ${cf.label.toLowerCase()}`}
+                            className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
+                          />
+                        ) : (
+                          <input
+                            type={cf.inputType}
+                            required={cf.required}
+                            value={form.customFieldValues?.[cf.key] ?? ''}
+                            onChange={(e) =>
+                              setForm((f) => ({
+                                ...f,
+                                customFieldValues: {
+                                  ...(f.customFieldValues || {}),
+                                  [cf.key]: e.target.value,
+                                },
+                              }))
+                            }
+                            className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                          />
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1364,28 +1410,39 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
               <div className="space-y-2">
                 <h3 className="text-sm font-semibold">Year-by-Year Rent &amp; Hire Schedule (In-App Summary)</h3>
                 <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-                  <table className="w-full text-xs">
+                  <table className="w-full text-[11px] sm:text-xs">
                     <thead className="bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300">
                       <tr>
-                        <th className="px-3 py-2 text-left">Year</th>
-                        <th className="px-3 py-2 text-left">Period</th>
-                        <th className="px-3 py-2 text-right">Rent</th>
-                        <th className="px-3 py-2 text-right">Hire</th>
-                        <th className="px-3 py-2 text-right">Total / mo</th>
+                        <th className="px-2 sm:px-3 py-2 text-left whitespace-nowrap">Year</th>
+                        <th className="px-2 sm:px-3 py-2 text-left whitespace-nowrap">Period</th>
+                        <th className="px-2 sm:px-3 py-2 text-right whitespace-nowrap">Rent</th>
+                        <th className="px-2 sm:px-3 py-2 text-right whitespace-nowrap">Hire</th>
+                        <th className="px-2 sm:px-3 py-2 text-right whitespace-nowrap">Total / mo</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono-num">
                       {escalationRows.map((row) => (
                         <tr key={row.year}>
-                          <td className="px-3 py-2">Yr {row.year}</td>
-                          <td className="px-3 py-2 whitespace-nowrap">
-                            {formatDateDisplay(row.periodStart)} – {formatDateDisplay(row.periodEnd)}
+                          <td className="px-2 sm:px-3 py-2 whitespace-nowrap font-semibold">
+                            Yr {row.year}
                           </td>
-                          <td className="px-3 py-2 text-right">{formatINR(row.monthlyRent)}</td>
-                          <td className="px-3 py-2 text-right">
+                          <td className="px-2 sm:px-3 py-2 whitespace-nowrap">
+                            <span className="sm:hidden">
+                              {formatDateCompactDMY(row.periodStart)}–{formatDateCompactDMY(row.periodEnd)}
+                            </span>
+                            <span className="hidden sm:inline">
+                              {formatDateDisplay(row.periodStart)} – {formatDateDisplay(row.periodEnd)}
+                            </span>
+                          </td>
+                          <td className="px-2 sm:px-3 py-2 text-right whitespace-nowrap">
+                            {formatINR(row.monthlyRent)}
+                          </td>
+                          <td className="px-2 sm:px-3 py-2 text-right whitespace-nowrap">
                             {row.monthlyHire > 0 ? formatINR(row.monthlyHire) : '—'}
                           </td>
-                          <td className="px-3 py-2 text-right font-semibold">{formatINR(row.totalMonthly)}</td>
+                          <td className="px-2 sm:px-3 py-2 text-right whitespace-nowrap font-semibold">
+                            {formatINR(row.totalMonthly)}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -1433,7 +1490,7 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                           name: 'LESSOR',
                           fatherName: '',
                           age: 0,
-                          occupation: 'Business',
+                          occupation: '',
                           address: '',
                           aadhaarMasked: '',
                           panMasked: '',
@@ -1450,6 +1507,11 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                     }
                     agreement={form}
                     maxHeightClass="max-h-80"
+                    allDocs={renderedDocuments.map((d) => ({
+                      id: d.template.id,
+                      name: d.template.name,
+                    }))}
+                    onSelectDocId={setPreviewDocId}
                   />
                 )}
               </div>
@@ -1491,7 +1553,7 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                             wNameErr ? 'border-rose-400 dark:border-rose-700' : 'border-slate-200 dark:border-slate-700'
                           }`}
                         />
-                        {wNameErr && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{wNameErr}</p>}
+                        {wNameErr && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{wNameErr}</p>}
                       </div>
                       <div className="space-y-1">
                         <input
@@ -1507,7 +1569,7 @@ export const AgreementWizardModal: React.FC<AgreementWizardModalProps> = ({
                             wAddrErr ? 'border-rose-400 dark:border-rose-700' : 'border-slate-200 dark:border-slate-700'
                           }`}
                         />
-                        {wAddrErr && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{wAddrErr}</p>}
+                        {wAddrErr && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{wAddrErr}</p>}
                       </div>
                     </div>
                   </div>
