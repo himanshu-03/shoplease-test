@@ -83,16 +83,18 @@ tasks.configureEach { task ->
     }
 }
 
-// Automatically build web assets & sync Capacitor whenever Android Studio builds or runs the app
-task buildWebAssets(type: Exec) {
-    workingDir '../../'
-    if (org.gradle.internal.os.OperatingSystem.current().isWindows()) {
-        commandLine 'cmd', '/c', 'npm run build && npx cap sync android'
-    } else {
-        commandLine 'bash', '-c', 'npm run build && npx cap sync android'
+// Automatically build web assets & sync Capacitor when building directly in Android Studio
+if (System.getenv("CI") != "true") {
+    task buildWebAssets(type: Exec) {
+        workingDir '../../'
+        if (org.gradle.internal.os.OperatingSystem.current().isWindows()) {
+            commandLine 'cmd', '/c', 'npm run build && npx cap sync android'
+        } else {
+            commandLine 'bash', '-c', 'npm run build && npx cap sync android'
+        }
     }
+    preBuild.dependsOn buildWebAssets
 }
-preBuild.dependsOn buildWebAssets
 
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')

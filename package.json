@@ -10,7 +10,8 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "build:apk": "npm run build && npx cap sync android && cd android && ./gradlew assembleDebug && mkdir -p ../apks && cp app/build/outputs/apk/debug/*.apk ../apks/",
-    "build:apk:release": "npm run build && npx cap sync android && cd android && ./gradlew assembleRelease && mkdir -p ../apks && cp app/build/outputs/apk/release/*.apk ../apks/"
+    "build:apk:release": "npm run build && npx cap sync android && cd android && ./gradlew assembleRelease && mkdir -p ../apks && cp app/build/outputs/apk/release/*.apk ../apks/",
+    "build:aab:release": "npm run build && npx cap sync android && cd android && ./gradlew bundleRelease && mkdir -p ../apks && cp app/build/outputs/bundle/release/*.aab ../apks/"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",

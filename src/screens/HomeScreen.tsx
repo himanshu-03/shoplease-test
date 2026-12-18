@@ -19,6 +19,7 @@ import {
   TenantHandshakeArt,
 } from '../components/Illustrations';
 import { ModalShell } from '../components/ModalShell';
+import { NumericInput } from '../components/NumericInput';
 import { useAuth } from '../contexts/AuthContext';
 import { useData } from '../contexts/DataContext';
 import { useI18n } from '../contexts/I18nContext';
@@ -57,12 +58,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [showDefaultsSheet, setShowDefaultsSheet] = useState(false);
   const [defaultsDraft, setDefaultsDraft] = useState<BuildingDefaults>(
     building?.defaults ?? {
-      dueDay: 5,
-      noticeDays: 60,
-      escalationPct: 15,
-      escalationYears: 2,
+      dueDay: 0,
+      noticeDays: 0,
+      escalationPct: 0,
+      escalationYears: 0,
       gst: false,
-      executionPlace: 'Hyderabad',
+      executionPlace: '',
     }
   );
   const [savingDefaults, setSavingDefaults] = useState(false);
@@ -201,7 +202,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const showSetupChecklist = setupDoneCount < setupSteps.length;
 
   return (
-    <div className="space-y-6 animate-page-enter">
+    <div className="space-y-6">
       {/* Architectural Royal Indigo & Coral Hero Card */}
       <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-950 via-indigo-700 to-rose-600 text-white p-5 sm:p-7 shadow-lg">
         <div
@@ -285,11 +286,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           type="button"
           onClick={() => onNavigate('premise')}
           style={{ '--stagger': 0 } as React.CSSProperties}
-          className="text-left rounded-2xl border border-indigo-100/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 p-4 hover:border-indigo-300 dark:hover:border-indigo-700 shadow-sm animate-card-in card-interactive"
+          className="text-left rounded-2xl border border-emerald-100 dark:border-slate-800 bg-gradient-to-br from-emerald-50/85 via-white to-indigo-50/40 dark:from-emerald-950/30 dark:via-slate-900 dark:to-slate-900 p-4 hover:border-emerald-400 dark:hover:border-emerald-700 shadow-sm animate-card-in card-interactive"
         >
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-400">
             <span>{t('occupied')}</span>
-            <span className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 flex items-center justify-center">
+            <span className="w-7 h-7 rounded-lg bg-emerald-100/80 dark:bg-emerald-950/60 flex items-center justify-center">
               <Store className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             </span>
           </div>
@@ -305,11 +306,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           type="button"
           onClick={() => onNavigate('premise')}
           style={{ '--stagger': 1 } as React.CSSProperties}
-          className="text-left rounded-2xl border border-indigo-100/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 p-4 hover:border-rose-300 dark:hover:border-rose-700 shadow-sm animate-card-in card-interactive"
+          className="text-left rounded-2xl border border-rose-100 dark:border-slate-800 bg-gradient-to-br from-rose-50/90 via-white to-rose-50/40 dark:from-rose-950/30 dark:via-slate-900 dark:to-slate-900 p-4 hover:border-rose-400 dark:hover:border-rose-700 shadow-sm animate-card-in card-interactive"
         >
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-400">
             <span>{t('vacant')}</span>
-            <span className="w-7 h-7 rounded-lg bg-rose-50 dark:bg-rose-950/50 flex items-center justify-center">
+            <span className="w-7 h-7 rounded-lg bg-rose-100/80 dark:bg-rose-950/60 flex items-center justify-center">
               <Store className="w-4 h-4 text-rose-500" />
             </span>
           </div>
@@ -323,11 +324,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           type="button"
           onClick={() => onNavigate('agreements')}
           style={{ '--stagger': 2 } as React.CSSProperties}
-          className="text-left rounded-2xl border border-indigo-100/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 p-4 hover:border-amber-300 shadow-sm animate-card-in card-interactive"
+          className="text-left rounded-2xl border border-amber-100 dark:border-slate-800 bg-gradient-to-br from-amber-50/80 via-white to-rose-50/40 dark:from-amber-950/30 dark:via-slate-900 dark:to-slate-900 p-4 hover:border-amber-400 dark:hover:border-amber-700 shadow-sm animate-card-in card-interactive"
         >
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-400">
             <span>{t('expiringSoon')}</span>
-            <span className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/50 flex items-center justify-center">
+            <span className="w-7 h-7 rounded-lg bg-amber-100/80 dark:bg-amber-950/60 flex items-center justify-center">
               <CalendarClock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
             </span>
           </div>
@@ -341,11 +342,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           type="button"
           onClick={() => (onOpenLedger ? onOpenLedger() : onNavigate('agreements'))}
           style={{ '--stagger': 3 } as React.CSSProperties}
-          className="text-left rounded-2xl border border-indigo-100/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 p-4 hover:border-indigo-300 shadow-sm animate-card-in card-interactive"
+          className="text-left rounded-2xl border border-indigo-100 dark:border-slate-800 bg-gradient-to-br from-indigo-50/90 via-white to-indigo-50/40 dark:from-indigo-950/40 dark:via-slate-900 dark:to-slate-900 p-4 hover:border-indigo-400 dark:hover:border-indigo-700 shadow-sm animate-card-in card-interactive"
         >
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-400">
             <span>{t('pendingThisMonth')}</span>
-            <span className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 flex items-center justify-center">
+            <span className="w-7 h-7 rounded-lg bg-indigo-100/80 dark:bg-indigo-950/60 flex items-center justify-center">
               <IndianRupee className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
             </span>
           </div>
@@ -718,15 +719,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                     Rent Due Day (1–28) *
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     required
-                    min={1}
-                    max={28}
+                    maxValue={28}
                     value={defaultsDraft.dueDay}
-                    onChange={(e) =>
-                      setDefaultsDraft((d) => ({ ...d, dueDay: Number(e.target.value) }))
+                    onValueChange={(val) =>
+                      setDefaultsDraft((d) => ({ ...d, dueDay: val }))
                     }
+                    placeholder="e.g. 5"
                     className={`w-full min-h-[44px] rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num ${
                       defaultsTouched && defaultsFieldErrs.dueDay
                         ? 'border-rose-400 dark:border-rose-700'
@@ -734,7 +734,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     }`}
                   />
                   {defaultsTouched && defaultsFieldErrs.dueDay && (
-                    <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">
                       {defaultsFieldErrs.dueDay}
                     </p>
                   )}
@@ -743,15 +743,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                     Notice Period (Days) *
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     required
-                    min={0}
-                    max={365}
+                    maxValue={365}
+                    emptyWhenZero={false}
                     value={defaultsDraft.noticeDays}
-                    onChange={(e) =>
-                      setDefaultsDraft((d) => ({ ...d, noticeDays: Number(e.target.value) }))
+                    onValueChange={(val) =>
+                      setDefaultsDraft((d) => ({ ...d, noticeDays: val }))
                     }
+                    placeholder="e.g. 60"
                     className={`w-full min-h-[44px] rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num ${
                       defaultsTouched && defaultsFieldErrs.noticeDays
                         ? 'border-rose-400 dark:border-rose-700'
@@ -759,7 +759,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     }`}
                   />
                   {defaultsTouched && defaultsFieldErrs.noticeDays && (
-                    <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">
                       {defaultsFieldErrs.noticeDays}
                     </p>
                   )}
@@ -768,15 +768,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                     Escalation % *
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     required
-                    min={0}
-                    max={100}
+                    allowDecimal
+                    maxValue={100}
+                    emptyWhenZero={false}
                     value={defaultsDraft.escalationPct}
-                    onChange={(e) =>
-                      setDefaultsDraft((d) => ({ ...d, escalationPct: Number(e.target.value) }))
+                    onValueChange={(val) =>
+                      setDefaultsDraft((d) => ({ ...d, escalationPct: val }))
                     }
+                    placeholder="e.g. 15"
                     className={`w-full min-h-[44px] rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num ${
                       defaultsTouched && defaultsFieldErrs.escalationPct
                         ? 'border-rose-400 dark:border-rose-700'
@@ -784,7 +785,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     }`}
                   />
                   {defaultsTouched && defaultsFieldErrs.escalationPct && (
-                    <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">
                       {defaultsFieldErrs.escalationPct}
                     </p>
                   )}
@@ -793,15 +794,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                     Escalation Cycle (Yrs) *
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     required
-                    min={1}
-                    max={10}
+                    maxValue={10}
                     value={defaultsDraft.escalationYears}
-                    onChange={(e) =>
-                      setDefaultsDraft((d) => ({ ...d, escalationYears: Number(e.target.value) }))
+                    onValueChange={(val) =>
+                      setDefaultsDraft((d) => ({ ...d, escalationYears: val }))
                     }
+                    placeholder="e.g. 2"
                     className={`w-full min-h-[44px] rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num ${
                       defaultsTouched && defaultsFieldErrs.escalationYears
                         ? 'border-rose-400 dark:border-rose-700'
@@ -809,7 +809,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     }`}
                   />
                   {defaultsTouched && defaultsFieldErrs.escalationYears && (
-                    <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">
                       {defaultsFieldErrs.escalationYears}
                     </p>
                   )}
@@ -827,6 +827,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   onChange={(e) =>
                     setDefaultsDraft((d) => ({ ...d, executionPlace: e.target.value }))
                   }
+                  placeholder="e.g. Secunderabad"
                   className={`w-full min-h-[44px] rounded-xl border bg-white dark:bg-slate-950 px-3 py-2 text-sm ${
                     defaultsTouched && defaultsFieldErrs.executionPlace
                       ? 'border-rose-400 dark:border-rose-700'
@@ -834,7 +835,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   }`}
                 />
                 {defaultsTouched && defaultsFieldErrs.executionPlace && (
-                  <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">
+                  <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">
                     {defaultsFieldErrs.executionPlace}
                   </p>
                 )}

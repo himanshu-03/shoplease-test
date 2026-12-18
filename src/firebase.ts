@@ -10,9 +10,23 @@ import {
   persistentMultipleTabManager,
   type Firestore,
 } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import firebaseConfigJson from '../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+export const resolvedFirebaseConfig = {
+  ...firebaseConfigJson,
+  apiKey: (import.meta.env.VITE_FIREBASE_API_KEY as string | undefined)?.trim() || firebaseConfigJson.apiKey,
+  authDomain: (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined)?.trim() || firebaseConfigJson.authDomain,
+  projectId: (import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined)?.trim() || firebaseConfigJson.projectId,
+  storageBucket: (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as string | undefined)?.trim() || firebaseConfigJson.storageBucket,
+  messagingSenderId:
+    (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined)?.trim() ||
+    firebaseConfigJson.messagingSenderId,
+  appId: (import.meta.env.VITE_FIREBASE_APP_ID as string | undefined)?.trim() || firebaseConfigJson.appId,
+  oAuthClientId:
+    (import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID as string | undefined)?.trim() || firebaseConfigJson.oAuthClientId,
+};
+
+const app = initializeApp(resolvedFirebaseConfig);
 
 let dbInstance: Firestore;
 try {
@@ -21,7 +35,7 @@ try {
     {
       localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
     },
-    firebaseConfig.firestoreDatabaseId
+    resolvedFirebaseConfig.firestoreDatabaseId
   );
 } catch {
   try {
@@ -30,10 +44,10 @@ try {
       {
         localCache: memoryLocalCache(),
       },
-      firebaseConfig.firestoreDatabaseId
+      resolvedFirebaseConfig.firestoreDatabaseId
     );
   } catch {
-    dbInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    dbInstance = getFirestore(app, resolvedFirebaseConfig.firestoreDatabaseId);
   }
 }
 

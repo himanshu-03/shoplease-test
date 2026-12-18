@@ -27,10 +27,10 @@ import {
   AuthMailWaitScene,
   AuthStorefrontScene,
 } from '../components/Illustrations';
-import { PrivacyPolicyModal } from '../components/PrivacyPolicyModal';
 import appIconImg from '../assets/images/shoplease_icon.png';
-import firebaseConfig from '../../firebase-applet-config.json';
-import { auth } from '../firebase';
+import { AppLoadingSplash } from '../components/AppLoadingSplash';
+import { PrivacyPolicyModal } from '../components/PrivacyPolicyModal';
+import { auth, resolvedFirebaseConfig } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { LanguageSegmentedSwitch, useI18n } from '../contexts/I18nContext';
 import { BOOTSTRAPPED_ADMIN_EMAIL } from '../types';
@@ -69,6 +69,8 @@ function mapAuthError(code: string, fallback: string): string {
 export const AuthScreen: React.FC = () => {
   const {
     accessState,
+    authProgress,
+    authStage,
     bootstrapError,
     retryAdminBootstrap,
     user,
@@ -83,8 +85,14 @@ export const AuthScreen: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [errorCount, setErrorCount] = useState(0);
   const [infoMsg, setInfoMsg] = useState('');
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
+
+  const triggerError = (msg: string) => {
+    setErrorMsg(msg);
+    setErrorCount((c) => c + 1);
+  };
 
   const switchMode = (next: AuthMode) => {
     setMode(next);
@@ -99,7 +107,7 @@ export const AuthScreen: React.FC = () => {
     const trimmedEmail = email.trim();
     const emailErr = validateEmail(trimmedEmail, true);
     if (emailErr) {
-      setErrorMsg(emailErr);
+      triggerError(emailErr);
       return;
     }
 
@@ -107,12 +115,12 @@ export const AuthScreen: React.FC = () => {
       if (name.trim()) {
         const nameErr = validatePersonName(name, 'Full Name');
         if (nameErr) {
-          setErrorMsg(nameErr);
+          triggerError(nameErr);
           return;
         }
       }
       if (password.length < 6) {
-        setErrorMsg('Password must be at least 6 characters.');
+        triggerError('Password must be at least 6 characters.');
         return;
       }
     }
@@ -135,7 +143,7 @@ export const AuthScreen: React.FC = () => {
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code ?? '';
       const msg = (err as { message?: string })?.message ?? '';
-      setErrorMsg(mapAuthError(code, msg));
+      triggerError(mapAuthError(code, msg));
     } finally {
       setBusy(false);
     }
@@ -149,7 +157,7 @@ export const AuthScreen: React.FC = () => {
       if (isNativeCapacitorApp()) {
         const webClientId =
           (import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID as string | undefined)?.trim() ||
-          firebaseConfig.oAuthClientId;
+          resolvedFirebaseConfig.oAuthClientId;
         const { idToken } = await signInWithNativeGoogle(webClientId);
         const credential = GoogleAuthProvider.credential(idToken);
         await signInWithCredential(auth, credential);
@@ -160,47 +168,14 @@ export const AuthScreen: React.FC = () => {
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code ?? '';
       const msg = (err as { message?: string })?.message ?? '';
-      setErrorMsg(mapAuthError(code, msg || 'Google Sign-In failed.'));
+      triggerError(mapAuthError(code, msg || 'Google Sign-In failed.'));
     } finally {
       setBusy(false);
     }
   };
 
   if (accessState === 'loading') {
-    return (
-      <div className="min-h-dvh p-safe-6 flex items-center justify-center bg-gradient-to-br from-indigo-950 via-indigo-800 to-rose-700">
-        <div className="flex flex-col items-center gap-5 text-center">
-          <div className="relative flex items-center justify-center">
-            <div className="absolute h-20 w-20 rounded-3xl bg-rose-400/25 blur-xl animate-pulse" />
-            <div className="relative h-16 w-16 rounded-2xl bg-white/15 backdrop-blur-sm border border-white/25 p-1 shadow-xl">
-              <div className="h-full w-full rounded-xl overflow-hidden bg-indigo-900 flex items-center justify-center">
-                <img
-                  src={appIconImg}
-                  alt="ShopLease"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-              </div>
-            </div>
-            <div className="absolute -inset-2.5 rounded-[22px] border-2 border-white/20 border-t-white border-r-rose-300 animate-spin" />
-          </div>
-
-          <div className="space-y-1">
-            <p className="font-display font-bold text-xl tracking-tight text-white">
-              {t('appName')}
-            </p>
-            <div className="flex items-center justify-center gap-2 text-sm font-medium text-indigo-100">
-              <span>{t('loadingWorkspace')}</span>
-              <span className="inline-flex gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-white animate-bounce [animation-delay:0ms]" />
-                <span className="h-1.5 w-1.5 rounded-full bg-indigo-200 animate-bounce [animation-delay:150ms]" />
-                <span className="h-1.5 w-1.5 rounded-full bg-rose-300 animate-bounce [animation-delay:300ms]" />
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
+    return <AppLoadingSplash progress={authProgress} stage={authStage} />;
   }
 
   if (accessState === 'bootstrap_error' && user) {
@@ -268,7 +243,7 @@ export const AuthScreen: React.FC = () => {
             </p>
 
             {errorMsg && (
-              <p className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl p-3">
+              <p key={errorCount} className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl p-3 animate-shake">
                 {errorMsg}
               </p>
             )}
@@ -287,7 +262,7 @@ export const AuthScreen: React.FC = () => {
                   setErrorMsg('');
                   const ok = await refreshUserVerification();
                   if (!ok) {
-                    setErrorMsg('Email is not verified yet. Please click the link in your inbox first.');
+                    triggerError('Email is not verified yet. Please click the link in your inbox first.');
                   }
                   setBusy(false);
                 }}
@@ -307,7 +282,7 @@ export const AuthScreen: React.FC = () => {
                     await sendEmailVerification(user);
                     setInfoMsg('Verification email resent.');
                   } catch (err: unknown) {
-                    setErrorMsg(mapAuthError((err as { code?: string })?.code ?? '', 'Could not resend email.'));
+                    triggerError(mapAuthError((err as { code?: string })?.code ?? '', 'Could not resend email.'));
                   }
                   setBusy(false);
                 }}
@@ -598,7 +573,7 @@ export const AuthScreen: React.FC = () => {
               )}
 
               {errorMsg && (
-                <p role="alert" className="text-xs sm:text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl p-3 animate-shake">
+                <p key={errorCount} role="alert" className="text-xs sm:text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl p-3 animate-shake">
                   {errorMsg}
                 </p>
               )}
@@ -687,16 +662,19 @@ export const PinLockScreen: React.FC = () => {
   const { t } = useI18n();
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
+  const [errorCount, setErrorCount] = useState(0);
 
   const handleUnlock = (e: React.FormEvent) => {
     e.preventDefault();
     const pinErr = validatePin(pin);
     if (pinErr) {
       setError(pinErr);
+      setErrorCount((c) => c + 1);
       return;
     }
     if (!unlockWithPin(pin)) {
       setError('Incorrect PIN. Try again or sign out to re-authenticate.');
+      setErrorCount((c) => c + 1);
       setPin('');
     }
   };
@@ -733,7 +711,7 @@ export const PinLockScreen: React.FC = () => {
                 placeholder="••••"
                 className="w-full min-h-[46px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-950 px-3.5 py-2 text-center text-lg tracking-widest font-mono-num text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-600"
               />
-              {error && <p className="text-xs text-red-600 dark:text-red-400 animate-shake">{error}</p>}
+              {error && <p key={errorCount} className="text-xs text-red-600 dark:text-red-400 animate-shake">{error}</p>}
             </div>
 
             <button

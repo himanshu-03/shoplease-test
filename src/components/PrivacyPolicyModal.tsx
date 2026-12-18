@@ -35,15 +35,19 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ onClose 
       <section className="space-y-1">
         <h3 className="font-semibold text-slate-900 dark:text-slate-100">1. Data Stored in Your Workspace</h3>
         <p>
-          Account details (name, email, login status) and property records you enter (building details, lessor KYC, shop units, tenant details, agreements, and rent payment logs) are stored securely in Google Firebase Authentication &amp; Cloud Firestore with role-based access rules.
+          Account details (name, email, login status) and property records you enter (building details, lessor KYC, shop units, tenant details, agreements, audit history, and rent payment logs) are stored securely in Google Firebase Authentication &amp; Cloud Firestore with role-based access rules.
         </p>
       </section>
 
       <section className="space-y-1">
         <h3 className="font-semibold text-slate-900 dark:text-slate-100">2. Device Permissions Used</h3>
         <ul className="list-disc pl-4 space-y-1">
-          <li><strong>Notifications (Optional):</strong> Only requested on Android 13+ if you enable Offline Phone Reminders in Settings.</li>
-          <li><strong>Downloads &amp; Share:</strong> PDFs, CSV ledgers, and JSON backups are generated locally on your device and saved directly to <code>Downloads/ShopLease</code> without broad storage access on Android 10+.</li>
+          <li>
+            <strong>Notifications (Optional):</strong> Only requested on Android 13+ if you enable Offline Phone Reminders in Settings.
+          </li>
+          <li>
+            <strong>Downloads &amp; Share:</strong> PDFs, CSV ledgers, and JSON backups are generated locally on your device and saved directly to <code>Downloads/ShopLease</code> without broad storage access on Android 10+.
+          </li>
         </ul>
       </section>
 
