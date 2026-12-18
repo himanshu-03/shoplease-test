@@ -34,6 +34,7 @@ try {
     app,
     {
       localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+      experimentalAutoDetectLongPolling: true,
     },
     resolvedFirebaseConfig.firestoreDatabaseId
   );
@@ -43,6 +44,7 @@ try {
       app,
       {
         localCache: memoryLocalCache(),
+        experimentalAutoDetectLongPolling: true,
       },
       resolvedFirebaseConfig.firestoreDatabaseId
     );
@@ -107,6 +109,9 @@ export function handleFirestoreError(
 }
 
 export async function testConnection(): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return;
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
