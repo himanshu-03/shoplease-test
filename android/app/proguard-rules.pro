@@ -20,6 +20,12 @@
 -keep class com.himanshu.shoplease.** { *; }
 -keepclassmembers class com.himanshu.shoplease.** { *; }
 
-# Keep AndroidX Credential Manager & Google Identity services for R8 release builds
+# Keep AndroidX Credential Manager, Play Services Auth & Google Identity for R8 release builds
 -keep class androidx.credentials.** { *; }
+-keepclassmembers class androidx.credentials.** { *; }
 -keep class com.google.android.libraries.identity.googleid.** { *; }
+-keepclassmembers class com.google.android.libraries.identity.googleid.** { *; }
+-keep class com.google.android.gms.auth.api.identity.** { *; }
+-keep class com.google.android.gms.common.api.** { *; }
+-keep class * extends android.os.ResultReceiver { *; }
+
