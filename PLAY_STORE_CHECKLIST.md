@@ -1,4 +1,4 @@
-# Google Play Store & Android Release Checklist
+## Google Play Store & Android Release Checklist
 
 Use this checklist whenever releasing a new version of **ShopLease** (`com.himanshu.shoplease`) from this repository to Android Studio / Google Play Console.
 
