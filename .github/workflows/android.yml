@@ -93,6 +93,7 @@ jobs:
         with:
           name: shoplease-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 14
 
       # -------------------------------------------------------------
       # RELEASE & MAIN BRANCHES: Release / Signed APK Artifacts
@@ -151,6 +152,57 @@ jobs:
           path: |
             android/app/build/outputs/apk/release/*.apk
             android/app/build/outputs/apk/debug/*.apk
+
+      - name: Publish APK to GitHub Releases
+        if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/release' || github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          shopt -s nullglob
+          PKG_VER=$(node -p "require('./package.json').version || '1.0.0'")
+          APKS=(android/app/build/outputs/apk/*/*.apk)
+          if [ ${#APKS[@]} -eq 0 ]; then
+            echo "No APK files found to publish."
+            exit 1
+          fi
+
+          if [ "${GITHUB_REF}" = "refs/heads/develop" ]; then
+            TAG="dev-v${PKG_VER}-b${RUN_NUMBER}"
+            TITLE="ShopLease Dev v${PKG_VER} (#${RUN_NUMBER})"
+            gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+            gh release create "$TAG" "${APKS[@]}" \
+              --prerelease \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --notes "Automated debug build from \`develop\` branch (run #${RUN_NUMBER}, versionCode ${VERSION_CODE}). Only the latest 10 \`develop\` builds are retained."
+
+            # Keep only the latest 10 develop releases
+            OLD_TAGS=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+              --jq '[.[] | select(.tag_name | startswith("dev-"))] | .[10:] | .[].tag_name')
+            for old_tag in $OLD_TAGS; do
+              [ -n "$old_tag" ] || continue
+              echo "Pruning old develop release: $old_tag"
+              gh release delete "$old_tag" --yes --cleanup-tag || true
+            done
+          elif [ "${GITHUB_REF}" = "refs/heads/release" ]; then
+            TAG="rc-v${PKG_VER}-b${RUN_NUMBER}"
+            TITLE="ShopLease RC v${PKG_VER} (#${RUN_NUMBER})"
+            gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+            gh release create "$TAG" "${APKS[@]}" \
+              --prerelease \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --notes "Release candidate APK from \`release\` branch (run #${RUN_NUMBER}, versionCode ${VERSION_CODE})."
+          else
+            TAG="v${PKG_VER}-b${RUN_NUMBER}"
+            TITLE="ShopLease v${PKG_VER} (Build ${VERSION_CODE})"
+            gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+            gh release create "$TAG" "${APKS[@]}" \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --notes "Production APK release from \`main\` branch (run #${RUN_NUMBER}, versionCode ${VERSION_CODE})."
+          fi
 
       # =============================================================
       # FUTURE GOOGLE PLAY STORE PUBLISHING (ACTIVATE WHEN READY)

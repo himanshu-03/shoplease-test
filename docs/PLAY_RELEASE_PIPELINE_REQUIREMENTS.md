@@ -11,9 +11,9 @@ Pushing to a branch automatically triggers GitHub Actions to produce the appropr
 
 | Branch | Build Produced | Audience | Target Output |
 |---|---|---|---|
-| `develop` | Debug **APK** | Developers & Internal Testers | GitHub Actions Artifact (`shoplease-debug-apk`) |
-| `release` | Signed **APK / AAB** | Invited Testers / Staging | GitHub Actions Artifact (`shoplease-release-apk` / Play testing track) |
-| `main` | Signed **APK / AAB** | Production Users | GitHub Release Draft & Play Production track (as draft) |
+| `develop` | Debug **APK** | Developers & Internal Testers | GitHub Pre-release (`dev-*`, keeps latest 10) & Artifact (`shoplease-debug-apk`) |
+| `release` | Signed **APK / AAB** | Invited Testers / Staging | GitHub Pre-release (`rc-*`), Artifact (`shoplease-release-apk`) / Play testing track |
+| `main` | Signed **APK / AAB** | Production Users | GitHub Release (`v*`), Artifact (`shoplease-production-apk`) / Play Production track |
 
 **Git Flow:** `feature/*` → PR → `develop` → PR → `release` → PR → `main`.
 
