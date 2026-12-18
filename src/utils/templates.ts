@@ -441,17 +441,21 @@ export function renderAgreementTemplate(
   const tenantPan = tenant
     ? (tenant.rep.panNo?.trim() || (tenant.rep.idType === 'PAN' ? tenantAadhaar : ''))
     : '';
-  const tenantOccupation = tenant?.rep.occupation?.trim() || 'Business';
+  const tenantOccupation = tenant?.rep.occupation?.trim() || '';
   const tenantRepName = tenant?.rep.name?.trim() || tenant?.name || '';
   const tenantFather = tenant?.rep.fatherName?.trim() || '';
   const tenantAge = tenant?.rep.age ? String(tenant.rep.age) : '';
   const tenantAddress = tenant?.address?.trim() || '';
   const tenantTypeDesc = tenant ? TENANT_TYPE_DESC[tenant.type] : '';
+  const tenantIdLabel =
+    !tenant?.rep.idType || tenant.rep.idType === 'Aadhaar'
+      ? 'Aadhar no'
+      : `${tenant.rep.idType} no`;
 
   const lesseeIntroLine = tenant
     ? tenant.type === 'individual'
-      ? `${tenant.name} C/o ${tenantFather}, aged about ${tenantAge} years, Aadhar no: ${tenantAadhaar}, PAN No: ${tenantPan} Occ: ${tenantOccupation} R/o. ${tenantAddress}.`
-      : `${tenant.name} ${tenantTypeDesc} represented by ${tenantRepName} C/o ${tenantFather}, aged about ${tenantAge} years, Aadhar no: ${tenantAadhaar}, PAN No: ${tenantPan} Occ: ${tenantOccupation} R/o. ${tenantAddress}.`
+      ? `${tenant.name} C/o ${tenantFather}, aged about ${tenantAge} years, ${tenantIdLabel}: ${tenantAadhaar}, PAN No: ${tenantPan} Occ: ${tenantOccupation} R/o. ${tenantAddress}.`
+      : `${tenant.name} ${tenantTypeDesc} represented by ${tenantRepName} C/o ${tenantFather}, aged about ${tenantAge} years, ${tenantIdLabel}: ${tenantAadhaar}, PAN No: ${tenantPan} Occ: ${tenantOccupation} R/o. ${tenantAddress}.`
     : '';
 
   const furnitureSchedule =
@@ -461,11 +465,11 @@ export function renderAgreementTemplate(
           .join('\n')
       : 'All Fixtures, Fittings stocked and stored in the schedule shop.';
 
-  const electricityBoard = agreement.customFieldValues?.electricity_board?.trim() || 'TSSPDCL';
-  const municipalBody = agreement.customFieldValues?.municipal_body?.trim() || 'GHMC';
+  const electricityBoard = agreement.customFieldValues?.electricity_board?.trim() || '';
+  const municipalBody = agreement.customFieldValues?.municipal_body?.trim() || '';
   const hireRentWords =
     agreement.customFieldValues?.hire_rent_in_words?.trim() ||
-    numberToIndianWords(agreement.hireRent || 0);
+    (agreement.hireRent > 0 ? numberToIndianWords(agreement.hireRent) : '');
 
   const map: Record<string, string> = {
     execution_date: formatDateDisplay(agreement.executionDate),
@@ -490,7 +494,7 @@ export function renderAgreementTemplate(
     tenant_rep_role: tenant ? TENANT_REP_ROLE[tenant.type] : '',
     tenant_rep_father_name: tenantFather,
     tenant_rep_age: tenantAge,
-    tenant_id_type: tenant?.rep.idType ?? '',
+    tenant_id_type: tenant ? (tenant.rep.idType || 'Aadhaar') : '',
     tenant_id_masked: tenant?.rep.idMasked ?? '',
     tenant_aadhaar: tenantAadhaar,
     tenant_pan: tenantPan,

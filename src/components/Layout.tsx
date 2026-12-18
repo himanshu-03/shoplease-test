@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -8,10 +8,6 @@ import {
   ChevronDown,
   ChevronRight,
   CloudOff,
-  Cuboid,
-  FilePlus2,
-  FileText,
-  Home,
   Layers,
   Lock,
   LogOut,
@@ -20,13 +16,10 @@ import {
   PanelLeftOpen,
   Plus,
   RefreshCw,
-  Settings,
-  Shield,
   Store,
   TrendingUp,
   UserCheck,
   UserPlus,
-  Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -36,7 +29,9 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import type { NavTab } from '../types';
 import { DrawerSkylineAccent } from './Illustrations';
 import { ModalShell } from './ModalShell';
+import { NavIcon, type NavIconName } from './NavIcon';
 import { PWAInstallButton } from './PWAInstallButton';
+import { acquireScrollLock } from '../utils/scrollLock';
 import appIconImg from '../assets/images/shoplease_icon.png';
 
 export interface AttentionItem {
@@ -55,6 +50,7 @@ export type SettingsSectionTarget =
   | 'defaults'
   | 'templates'
   | 'team'
+  | 'activity'
   | 'backup'
   | 'preferences';
 
@@ -74,11 +70,11 @@ interface LayoutProps {
   children: React.ReactNode;
 }
 
-const PRIMARY_NAV: Array<{ id: NavTab; labelKey: TranslationKey; icon: React.FC<{ className?: string }> }> = [
-  { id: 'home', labelKey: 'navHome', icon: Home },
-  { id: 'premise', labelKey: 'navPremise', icon: Cuboid },
-  { id: 'agreements', labelKey: 'navAgreements', icon: FileText },
-  { id: 'tenants', labelKey: 'navTenants', icon: Users },
+const PRIMARY_NAV: Array<{ id: NavTab; labelKey: TranslationKey; iconName: NavIconName }> = [
+  { id: 'home', labelKey: 'navHome', iconName: 'home' },
+  { id: 'premise', labelKey: 'navPremise', iconName: 'premise' },
+  { id: 'agreements', labelKey: 'navAgreements', iconName: 'agreements' },
+  { id: 'tenants', labelKey: 'navTenants', iconName: 'tenants' },
 ];
 
 export const Layout: React.FC<LayoutProps> = ({
@@ -118,10 +114,106 @@ export const Layout: React.FC<LayoutProps> = ({
     }
   });
   const mainRef = useRef<HTMLElement>(null);
+  const sidebarNavRef = useRef<HTMLElement>(null);
+  const [sidebarPill, setSidebarPill] = useState({
+    top: 0,
+    left: 12,
+    width: 0,
+    height: 44,
+    visible: false,
+  });
+
+  const currentRouteKey =
+    activeTab === 'settings'
+      ? activeSettingsSection === 'owner' || activeSettingsSection === 'buildings'
+        ? 'settings-property'
+        : `settings-${activeSettingsSection}`
+      : activeTab;
+
+  const currentRouteOrder =
+    activeTab === 'home'
+      ? 0
+      : activeTab === 'premise'
+      ? 1
+      : activeTab === 'agreements'
+      ? 2
+      : activeTab === 'tenants'
+      ? 3
+      : activeTab === 'settings' && (activeSettingsSection === 'owner' || activeSettingsSection === 'buildings')
+      ? 4
+      : activeTab === 'settings' && activeSettingsSection === 'team'
+      ? 5
+      : activeTab === 'settings' && activeSettingsSection === 'activity'
+      ? 6
+      : 7;
+
+  const prevRouteRef = useRef({
+    key: currentRouteKey,
+    order: currentRouteOrder,
+    dir: 'next' as 'next' | 'prev',
+  });
+  if (prevRouteRef.current.key !== currentRouteKey) {
+    const dir = currentRouteOrder >= prevRouteRef.current.order ? 'next' : 'prev';
+    prevRouteRef.current = { key: currentRouteKey, order: currentRouteOrder, dir };
+  }
+  const pageFlowClass =
+    prevRouteRef.current.dir === 'prev' ? 'animate-page-flow-prev' : 'animate-page-flow-next';
+
+  const measureSidebarPill = () => {
+    const navEl = sidebarNavRef.current;
+    if (!navEl) return;
+    const activeEl = navEl.querySelector<HTMLElement>('[data-nav-active="true"]');
+    if (!activeEl) {
+      setSidebarPill((p) => (p.visible ? { ...p, visible: false } : p));
+      return;
+    }
+    let top = 0;
+    let left = 0;
+    let node: HTMLElement | null = activeEl;
+    while (node && node !== navEl) {
+      top += node.offsetTop;
+      left += node.offsetLeft;
+      node = node.offsetParent as HTMLElement | null;
+    }
+    setSidebarPill({
+      top,
+      left,
+      width: activeEl.offsetWidth,
+      height: activeEl.offsetHeight,
+      visible: true,
+    });
+  };
+
+  useLayoutEffect(() => {
+    measureSidebarPill();
+    const raf = window.requestAnimationFrame(measureSidebarPill);
+    const timer = window.setTimeout(measureSidebarPill, 240);
+    const navEl = sidebarNavRef.current;
+    const activeEl = navEl?.querySelector<HTMLElement>('[data-nav-active="true"]') ?? null;
+    const observer =
+      typeof ResizeObserver !== 'undefined' && navEl
+        ? new ResizeObserver(() => measureSidebarPill())
+        : null;
+    if (observer && navEl) {
+      observer.observe(navEl);
+      if (activeEl) observer.observe(activeEl);
+    }
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+      observer?.disconnect();
+    };
+  }, [activeTab, activeAgreementsMode, activeSettingsSection, sidebarCollapsed, isAdmin]);
 
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0 });
   }, [activeTab, activeSettingsSection]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const release = acquireScrollLock();
+    return () => release();
+  }, [drawerOpen]);
 
   const toggleSidebarCollapsed = () => {
     setSidebarCollapsed((prev) => {
@@ -145,6 +237,21 @@ export const Layout: React.FC<LayoutProps> = ({
   const roleLabel = isSuperAdmin ? t('roleSuperAdmin') : isAdmin ? t('roleOwner') : t('roleHelper');
   const userInitial = (member?.displayName || user?.email || 'U').slice(0, 1).toUpperCase();
   const firstAlert = attentionItems[0];
+  const isTemplatesActive = activeTab === 'agreements' && activeAgreementsMode === 'templates';
+  const isPropertyActive =
+    activeTab === 'settings' &&
+    (activeSettingsSection === 'owner' || activeSettingsSection === 'buildings');
+  const isTeamActive = activeTab === 'settings' && activeSettingsSection === 'team';
+  const isActivityActive = activeTab === 'settings' && activeSettingsSection === 'activity';
+  const isProfileActive = activeTab === 'settings' && activeSettingsSection === 'profile';
+  const isPrefsActive = activeTab === 'settings' && activeSettingsSection === 'preferences';
+  const isSettingsHubActive =
+    activeTab === 'settings' &&
+    !isPropertyActive &&
+    !isTeamActive &&
+    !isActivityActive &&
+    !isProfileActive &&
+    !isPrefsActive;
 
   const handleQuickPick = (action: QuickActionKind) => {
     setQuickSheetOpen(false);
@@ -240,15 +347,29 @@ export const Layout: React.FC<LayoutProps> = ({
           )}
         </div>
 
-        <nav aria-label="Primary navigation" className="flex-1 p-3 space-y-4 overflow-y-auto overscroll-y-contain">
-          <div className="space-y-1">
+        <nav
+          ref={sidebarNavRef}
+          aria-label="Primary navigation"
+          className="relative flex-1 p-3 overflow-y-auto overscroll-y-contain"
+        >
+          {/* Gliding Slim Vertical Indicator Bar (no rectangular box overlay; icon fill + bold label signal active item) */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 left-0 z-10 w-[3.5px] rounded-full bg-indigo-600 dark:bg-indigo-400 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+            style={{
+              height: '22px',
+              transform: `translate3d(4px, ${sidebarPill.top + Math.max(0, (sidebarPill.height - 22) / 2)}px, 0)`,
+              opacity: sidebarPill.visible ? 1 : 0,
+            }}
+          />
+
+          <div className="relative z-10 space-y-1">
             {!sidebarCollapsed && (
               <p className="px-3.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
                 {t('workspaceLabel')}
               </p>
             )}
             {PRIMARY_NAV.map((item) => {
-              const Icon = item.icon;
               const active =
                 item.id === 'agreements'
                   ? activeTab === 'agreements' && activeAgreementsMode !== 'templates'
@@ -257,28 +378,39 @@ export const Layout: React.FC<LayoutProps> = ({
                 <button
                   key={item.id}
                   type="button"
+                  data-nav-active={active ? 'true' : undefined}
                   onClick={() => onSelectTab(item.id)}
                   title={sidebarCollapsed ? t(item.labelKey) : undefined}
                   aria-label={t(item.labelKey)}
                   className={
                     sidebarCollapsed
-                      ? `w-11 h-11 mx-auto flex items-center justify-center rounded-xl transition-colors ${
+                      ? `group w-11 h-11 mx-auto flex items-center justify-center rounded-xl transition-all duration-150 btn-press ${
                           active
-                            ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
-                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800'
+                            ? 'text-indigo-700 dark:text-indigo-300'
+                            : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200'
                         }`
-                      : `w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
+                      : `group w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition-all duration-150 whitespace-nowrap btn-press ${
                           active
-                            ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold'
-                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800'
+                            ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+                            : 'font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold'
                         }`
                   }
                 >
                   {sidebarCollapsed ? (
-                    <Icon className="w-[18px] h-[18px] shrink-0" />
+                    <NavIcon
+                      name={item.iconName}
+                      filled={active}
+                      className="w-[19px] h-[19px] shrink-0 transition-transform duration-150 group-hover:scale-110"
+                    />
                   ) : (
                     <span className="flex items-center gap-3">
-                      <Icon className="w-4 h-4 shrink-0" />
+                      <NavIcon
+                        name={item.iconName}
+                        filled={active}
+                        className={`w-[18px] h-[18px] shrink-0 transition-transform duration-150 ${
+                          active ? 'text-indigo-700 dark:text-indigo-300' : 'group-hover:scale-110'
+                        }`}
+                      />
                       {t(item.labelKey)}
                     </span>
                   )}
@@ -287,7 +419,7 @@ export const Layout: React.FC<LayoutProps> = ({
             })}
           </div>
 
-          <div className="space-y-1 pt-2 border-t border-indigo-100/70 dark:border-slate-800">
+          <div className="relative z-10 space-y-1 mt-4 pt-3 border-t border-indigo-100/70 dark:border-slate-800">
             {!sidebarCollapsed && (
               <p className="px-3.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
                 {t('managementLabel')}
@@ -296,6 +428,7 @@ export const Layout: React.FC<LayoutProps> = ({
 
             <button
               type="button"
+              data-nav-active={isTemplatesActive ? 'true' : undefined}
               onClick={() =>
                 onOpenTemplates ? onOpenTemplates() : onOpenSettingsSection('templates')
               }
@@ -303,23 +436,33 @@ export const Layout: React.FC<LayoutProps> = ({
               aria-label={t('templatesVersions')}
               className={
                 sidebarCollapsed
-                  ? `w-11 h-11 mx-auto flex items-center justify-center rounded-xl transition-colors ${
-                      activeTab === 'agreements' && activeAgreementsMode === 'templates'
-                        ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800'
+                  ? `group w-11 h-11 mx-auto flex items-center justify-center rounded-xl transition-all duration-150 btn-press ${
+                      isTemplatesActive
+                        ? 'text-indigo-700 dark:text-indigo-300'
+                        : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200'
                     }`
-                  : `w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
-                      activeTab === 'agreements' && activeAgreementsMode === 'templates'
-                        ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800'
+                  : `group w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition-all duration-150 whitespace-nowrap btn-press ${
+                      isTemplatesActive
+                        ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+                        : 'font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold'
                     }`
               }
             >
               {sidebarCollapsed ? (
-                <Layers className="w-[18px] h-[18px] shrink-0" />
+                <NavIcon
+                  name="templates"
+                  filled={isTemplatesActive}
+                  className="w-[19px] h-[19px] shrink-0 transition-transform duration-150 group-hover:scale-110"
+                />
               ) : (
                 <span className="flex items-center gap-3">
-                  <Layers className="w-4 h-4 shrink-0" />
+                  <NavIcon
+                    name="templates"
+                    filled={isTemplatesActive}
+                    className={`w-[18px] h-[18px] shrink-0 transition-transform duration-150 ${
+                      isTemplatesActive ? 'text-indigo-700 dark:text-indigo-300' : 'group-hover:scale-110'
+                    }`}
+                  />
                   {t('templatesVersions')}
                 </span>
               )}
@@ -327,28 +470,31 @@ export const Layout: React.FC<LayoutProps> = ({
 
             <button
               type="button"
+              data-nav-active={isPropertyActive ? 'true' : undefined}
               onClick={() => onOpenSettingsSection(missingPropertyCount > 0 ? 'owner' : 'buildings')}
               title={sidebarCollapsed ? t('propertyLessor') : undefined}
               aria-label={t('propertyLessor')}
               className={
                 sidebarCollapsed
-                  ? `relative w-11 h-11 mx-auto flex items-center justify-center rounded-xl transition-colors ${
-                      activeTab === 'settings' &&
-                      (activeSettingsSection === 'owner' || activeSettingsSection === 'buildings')
-                        ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800'
+                  ? `group relative w-11 h-11 mx-auto flex items-center justify-center rounded-xl transition-all duration-150 btn-press ${
+                      isPropertyActive
+                        ? 'text-indigo-700 dark:text-indigo-300'
+                        : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200'
                     }`
-                  : `w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
-                      activeTab === 'settings' &&
-                      (activeSettingsSection === 'owner' || activeSettingsSection === 'buildings')
-                        ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800'
+                  : `group w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition-all duration-150 whitespace-nowrap btn-press ${
+                      isPropertyActive
+                        ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+                        : 'font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold'
                     }`
               }
             >
               {sidebarCollapsed ? (
                 <>
-                  <Shield className="w-[18px] h-[18px] shrink-0" />
+                  <NavIcon
+                    name="property"
+                    filled={isPropertyActive}
+                    className="w-[19px] h-[19px] shrink-0 transition-transform duration-150 group-hover:scale-110"
+                  />
                   {missingPropertyCount > 0 && (
                     <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-slate-900" />
                   )}
@@ -356,7 +502,13 @@ export const Layout: React.FC<LayoutProps> = ({
               ) : (
                 <>
                   <span className="flex items-center gap-3">
-                    <Shield className="w-4 h-4 shrink-0" />
+                    <NavIcon
+                      name="property"
+                      filled={isPropertyActive}
+                      className={`w-[18px] h-[18px] shrink-0 transition-transform duration-150 ${
+                        isPropertyActive ? 'text-indigo-700 dark:text-indigo-300' : 'group-hover:scale-110'
+                      }`}
+                    />
                     {t('propertyLessor')}
                   </span>
                   {missingPropertyCount > 0 && (
@@ -371,26 +523,31 @@ export const Layout: React.FC<LayoutProps> = ({
             {isAdmin && (
               <button
                 type="button"
+                data-nav-active={isTeamActive ? 'true' : undefined}
                 onClick={() => onOpenSettingsSection('team')}
                 title={sidebarCollapsed ? t('teamAccess') : undefined}
                 aria-label={t('teamAccess')}
                 className={
                   sidebarCollapsed
-                    ? `relative w-11 h-11 mx-auto flex items-center justify-center rounded-xl transition-colors ${
-                        activeTab === 'settings' && activeSettingsSection === 'team'
-                          ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
-                          : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800'
+                    ? `group relative w-11 h-11 mx-auto flex items-center justify-center rounded-xl transition-all duration-150 btn-press ${
+                        isTeamActive
+                          ? 'text-indigo-700 dark:text-indigo-300'
+                          : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200'
                       }`
-                    : `w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
-                        activeTab === 'settings' && activeSettingsSection === 'team'
-                          ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold'
-                          : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800'
+                    : `group w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition-all duration-150 whitespace-nowrap btn-press ${
+                        isTeamActive
+                          ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+                          : 'font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold'
                       }`
                 }
               >
                 {sidebarCollapsed ? (
                   <>
-                    <UserCheck className="w-[18px] h-[18px] shrink-0" />
+                    <NavIcon
+                      name="team"
+                      filled={isTeamActive}
+                      className="w-[19px] h-[19px] shrink-0 transition-transform duration-150 group-hover:scale-110"
+                    />
                     {pendingReqCount > 0 && (
                       <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-slate-900" />
                     )}
@@ -398,7 +555,13 @@ export const Layout: React.FC<LayoutProps> = ({
                 ) : (
                   <>
                     <span className="flex items-center gap-3">
-                      <UserCheck className="w-4 h-4 shrink-0" />
+                      <NavIcon
+                        name="team"
+                        filled={isTeamActive}
+                        className={`w-[18px] h-[18px] shrink-0 transition-transform duration-150 ${
+                          isTeamActive ? 'text-indigo-700 dark:text-indigo-300' : 'group-hover:scale-110'
+                        }`}
+                      />
                       {t('teamAccess')}
                     </span>
                     {pendingReqCount > 0 && (
@@ -411,8 +574,51 @@ export const Layout: React.FC<LayoutProps> = ({
               </button>
             )}
 
+            {isAdmin && (
+              <button
+                type="button"
+                data-nav-active={isActivityActive ? 'true' : undefined}
+                onClick={() => onOpenSettingsSection('activity')}
+                title={sidebarCollapsed ? t('activityLog') : undefined}
+                aria-label={t('activityLog')}
+                className={
+                  sidebarCollapsed
+                    ? `group w-11 h-11 mx-auto flex items-center justify-center rounded-xl transition-all duration-150 btn-press ${
+                        isActivityActive
+                          ? 'text-indigo-700 dark:text-indigo-300'
+                          : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200'
+                      }`
+                    : `group w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition-all duration-150 whitespace-nowrap btn-press ${
+                        isActivityActive
+                          ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+                          : 'font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold'
+                      }`
+                }
+              >
+                {sidebarCollapsed ? (
+                  <NavIcon
+                    name="activity"
+                    filled={isActivityActive}
+                    className="w-[19px] h-[19px] shrink-0 transition-transform duration-150 group-hover:scale-110"
+                  />
+                ) : (
+                  <span className="flex items-center gap-3">
+                    <NavIcon
+                      name="activity"
+                      filled={isActivityActive}
+                      className={`w-[18px] h-[18px] shrink-0 transition-transform duration-150 ${
+                        isActivityActive ? 'text-indigo-700 dark:text-indigo-300' : 'group-hover:scale-110'
+                      }`}
+                    />
+                    {t('activityLog')}
+                  </span>
+                )}
+              </button>
+            )}
+
             <button
               type="button"
+              data-nav-active={activeTab === 'settings' && !isPropertyActive && !isTeamActive && !isActivityActive ? 'true' : undefined}
               onClick={() => {
                 onOpenSettingsSection('menu');
                 onSelectTab('settings');
@@ -421,29 +627,35 @@ export const Layout: React.FC<LayoutProps> = ({
               aria-label={t('navSettings')}
               className={
                 sidebarCollapsed
-                  ? `w-11 h-11 mx-auto flex items-center justify-center rounded-xl transition-colors ${
-                      activeTab === 'settings' &&
-                      activeSettingsSection !== 'team' &&
-                      activeSettingsSection !== 'owner' &&
-                      activeSettingsSection !== 'buildings'
-                        ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800'
+                  ? `group w-11 h-11 mx-auto flex items-center justify-center rounded-xl transition-all duration-150 btn-press ${
+                      activeTab === 'settings' && !isPropertyActive && !isTeamActive && !isActivityActive
+                        ? 'text-indigo-700 dark:text-indigo-300'
+                        : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200'
                     }`
-                  : `w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
-                      activeTab === 'settings' &&
-                      activeSettingsSection !== 'team' &&
-                      activeSettingsSection !== 'owner' &&
-                      activeSettingsSection !== 'buildings'
-                        ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold'
-                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800'
+                  : `group w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition-all duration-150 whitespace-nowrap btn-press ${
+                      activeTab === 'settings' && !isPropertyActive && !isTeamActive && !isActivityActive
+                        ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+                        : 'font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold'
                     }`
               }
             >
               {sidebarCollapsed ? (
-                <Settings className="w-[18px] h-[18px] shrink-0" />
+                <NavIcon
+                  name="settings"
+                  filled={activeTab === 'settings' && !isPropertyActive && !isTeamActive && !isActivityActive}
+                  className="w-[19px] h-[19px] shrink-0 transition-transform duration-150 group-hover:scale-110"
+                />
               ) : (
                 <span className="flex items-center gap-3">
-                  <Settings className="w-4 h-4 shrink-0" />
+                  <NavIcon
+                    name="settings"
+                    filled={activeTab === 'settings' && !isPropertyActive && !isTeamActive && !isActivityActive}
+                    className={`w-[18px] h-[18px] shrink-0 transition-transform duration-150 ${
+                      activeTab === 'settings' && !isPropertyActive && !isTeamActive && !isActivityActive
+                        ? 'text-indigo-700 dark:text-indigo-300'
+                        : 'group-hover:scale-110'
+                    }`}
+                  />
                   {t('navSettings')}
                 </span>
               )}
@@ -646,7 +858,9 @@ export const Layout: React.FC<LayoutProps> = ({
         {/* Independent Scrollable Right Viewport */}
         <main
           ref={mainRef}
-          className="flex-1 min-w-0 md:overflow-y-auto md:overscroll-y-contain print:overflow-visible"
+          className={`flex-1 min-w-0 print:overflow-visible ${
+            drawerOpen ? 'overflow-hidden pointer-events-none' : 'md:overflow-y-auto md:overscroll-y-contain'
+          }`}
         >
           <div
             className={`py-4 md:py-7 px-safe-4 md-px-safe-8 max-w-7xl w-full mx-auto ${
@@ -655,7 +869,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 : 'pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:pb-10'
             }`}
           >
-            <div key={activeTab} className="animate-page-enter">
+            <div key={currentRouteKey} className={pageFlowClass}>
               {children}
             </div>
           </div>
@@ -683,39 +897,52 @@ export const Layout: React.FC<LayoutProps> = ({
       {/* Mobile Bottom Navigation Bar (4 destinations + Elevated Center '+' Pop-up Button) */}
       <nav
         aria-label="Mobile bottom navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white dark:bg-slate-900 border-t border-indigo-100/90 dark:border-slate-800 pb-safe no-print shadow-[0_-4px_16px_rgba(49,46,129,0.06)]"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-indigo-100/90 dark:border-slate-800 pb-safe no-print shadow-[0_-4px_16px_rgba(49,46,129,0.06)]"
       >
-        <div className="grid grid-cols-5 h-[58px] items-center">
+        <div className="relative grid grid-cols-5 h-[58px] items-center">
+
           {/* Home */}
           <button
             type="button"
             onClick={() => onSelectTab('home')}
-            className={`flex flex-col items-center justify-center min-h-[44px] transition-colors btn-press ${
+            className={`relative z-10 group flex flex-col items-center justify-center min-h-[44px] h-[46px] transition-all duration-150 btn-press ${
               activeTab === 'home'
-                ? 'text-indigo-600 dark:text-indigo-400'
-                : 'text-slate-500 dark:text-slate-400'
+                ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+                : 'font-medium text-slate-500 dark:text-slate-400 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold'
             }`}
           >
-            <Home className={`w-5 h-5 transition-transform duration-200 ${activeTab === 'home' ? 'scale-110' : ''}`} />
-            <span className="text-[11px] font-medium mt-0.5 whitespace-nowrap">{t('navHome')}</span>
+            <NavIcon
+              name="home"
+              filled={activeTab === 'home'}
+              className={`w-[20px] h-[20px] transition-transform duration-150 ${
+                activeTab === 'home' ? 'scale-105' : 'group-hover:scale-105'
+              }`}
+            />
+            <span className="text-[11px] mt-0.5 whitespace-nowrap leading-none">{t('navHome')}</span>
           </button>
 
           {/* Premise (Unified 3D Map + Shop Units) */}
           <button
             type="button"
             onClick={() => onSelectTab('premise')}
-            className={`flex flex-col items-center justify-center min-h-[44px] transition-colors btn-press ${
+            className={`relative z-10 group flex flex-col items-center justify-center min-h-[44px] h-[46px] transition-all duration-150 btn-press ${
               activeTab === 'premise'
-                ? 'text-indigo-600 dark:text-indigo-400'
-                : 'text-slate-500 dark:text-slate-400'
+                ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+                : 'font-medium text-slate-500 dark:text-slate-400 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold'
             }`}
           >
-            <Cuboid className={`w-5 h-5 transition-transform duration-200 ${activeTab === 'premise' ? 'scale-110' : ''}`} />
-            <span className="text-[11px] font-medium mt-0.5 whitespace-nowrap">{t('navPremise')}</span>
+            <NavIcon
+              name="premise"
+              filled={activeTab === 'premise'}
+              className={`w-[20px] h-[20px] transition-transform duration-150 ${
+                activeTab === 'premise' ? 'scale-105' : 'group-hover:scale-105'
+              }`}
+            />
+            <span className="text-[11px] mt-0.5 whitespace-nowrap leading-none">{t('navPremise')}</span>
           </button>
 
           {/* Center Plus Trigger (vertically & horizontally centered inside the navbar box) */}
-          <div className="h-full flex items-center justify-center">
+          <div className="relative z-10 h-full flex items-center justify-center">
             <button
               type="button"
               aria-label={t('quickCreate')}
@@ -730,44 +957,65 @@ export const Layout: React.FC<LayoutProps> = ({
           <button
             type="button"
             onClick={() => onSelectTab('agreements')}
-            className={`flex flex-col items-center justify-center min-h-[44px] transition-colors btn-press ${
-              activeTab === 'agreements'
-                ? 'text-indigo-600 dark:text-indigo-400'
-                : 'text-slate-500 dark:text-slate-400'
+            className={`relative z-10 group flex flex-col items-center justify-center min-h-[44px] h-[46px] transition-all duration-150 btn-press ${
+              activeTab === 'agreements' && activeAgreementsMode !== 'templates'
+                ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+                : 'font-medium text-slate-500 dark:text-slate-400 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold'
             }`}
           >
-            <FileText className={`w-5 h-5 transition-transform duration-200 ${activeTab === 'agreements' ? 'scale-110' : ''}`} />
-            <span className="text-[11px] font-medium mt-0.5 whitespace-nowrap">{t('navAgreements')}</span>
+            <NavIcon
+              name="agreements"
+              filled={activeTab === 'agreements' && activeAgreementsMode !== 'templates'}
+              className={`w-[20px] h-[20px] transition-transform duration-150 ${
+                activeTab === 'agreements' && activeAgreementsMode !== 'templates'
+                  ? 'scale-105'
+                  : 'group-hover:scale-105'
+              }`}
+            />
+            <span className="text-[11px] mt-0.5 whitespace-nowrap leading-none">{t('navAgreements')}</span>
           </button>
 
           {/* Tenants */}
           <button
             type="button"
             onClick={() => onSelectTab('tenants')}
-            className={`flex flex-col items-center justify-center min-h-[44px] transition-colors btn-press ${
+            className={`relative z-10 group flex flex-col items-center justify-center min-h-[44px] h-[46px] transition-all duration-150 btn-press ${
               activeTab === 'tenants'
-                ? 'text-indigo-600 dark:text-indigo-400'
-                : 'text-slate-500 dark:text-slate-400'
+                ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+                : 'font-medium text-slate-500 dark:text-slate-400 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold'
             }`}
           >
-            <Users className={`w-5 h-5 transition-transform duration-200 ${activeTab === 'tenants' ? 'scale-110' : ''}`} />
-            <span className="text-[11px] font-medium mt-0.5 whitespace-nowrap">{t('navTenants')}</span>
+            <NavIcon
+              name="tenants"
+              filled={activeTab === 'tenants'}
+              className={`w-[20px] h-[20px] transition-transform duration-150 ${
+                activeTab === 'tenants' ? 'scale-105' : 'group-hover:scale-105'
+              }`}
+            />
+            <span className="text-[11px] mt-0.5 whitespace-nowrap leading-none">{t('navTenants')}</span>
           </button>
         </div>
       </nav>
 
       {/* 3-Line Menu Slide-Over Drawer (Mobile Only) */}
       {drawerOpen && (
-        <div className="md:hidden fixed inset-0 z-50 flex">
+        <div
+          className="md:hidden fixed inset-0 z-50 flex overscroll-none"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+        >
           <button
             type="button"
             aria-label="Close drawer backdrop"
             onClick={() => setDrawerOpen(false)}
-            className="fixed inset-0 bg-slate-950/60 animate-backdrop-in"
+            onTouchMove={(e) => e.preventDefault()}
+            onWheel={(e) => e.preventDefault()}
+            className="fixed inset-0 bg-slate-950/60 animate-backdrop-in touch-none overscroll-none"
           />
-          <aside className="relative w-[84vw] max-w-xs bg-white dark:bg-slate-900 h-full max-h-full flex flex-col shadow-2xl border-r border-indigo-100 dark:border-slate-800 z-10 overflow-hidden animate-drawer-in">
+          <aside className="relative w-[84vw] max-w-xs bg-white dark:bg-slate-900 h-full max-h-full flex flex-col shadow-2xl border-r border-indigo-100 dark:border-slate-800 z-10 overflow-hidden overscroll-none animate-drawer-in">
             {/* Profile Hero with Skyline Vector (shrink-0 prevents top clipping on tall menus) */}
-            <div className="shrink-0 relative overflow-hidden px-5 pb-5 pt-safe-5 bg-gradient-to-br from-indigo-900 via-indigo-700 to-rose-600 text-white space-y-3">
+            <div className="shrink-0 relative overflow-hidden px-5 pb-5 pt-safe-5 bg-gradient-to-br from-indigo-900 via-indigo-700 to-rose-600 text-white space-y-3 touch-none overscroll-none">
               <div className="flex items-center justify-between relative z-10">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-10 h-10 rounded-xl overflow-hidden border border-white/25 shadow-sm shrink-0 bg-indigo-900">
@@ -810,7 +1058,7 @@ export const Layout: React.FC<LayoutProps> = ({
               </div>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-3 space-y-4">
               {/* Instant Language Switcher */}
               <div className="px-2 pt-1 flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -824,7 +1072,10 @@ export const Layout: React.FC<LayoutProps> = ({
                   {t('workspaceLabel')}
                 </p>
                 {PRIMARY_NAV.map((item) => {
-                  const Icon = item.icon;
+                  const active =
+                    item.id === 'agreements'
+                      ? activeTab === 'agreements' && activeAgreementsMode !== 'templates'
+                      : activeTab === item.id;
                   return (
                     <button
                       key={item.id}
@@ -833,13 +1084,22 @@ export const Layout: React.FC<LayoutProps> = ({
                         setDrawerOpen(false);
                         onSelectTab(item.id);
                       }}
-                      className={`w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm font-medium ${
-                        activeTab === item.id
-                          ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
-                          : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      className={`group w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm transition-all duration-150 btn-press ${
+                        active
+                          ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+                          : 'font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold'
                       }`}
                     >
-                      <Icon className="w-4 h-4" />
+                      {active && (
+                        <span className="w-[3.5px] h-4 rounded-full bg-indigo-600 dark:bg-indigo-400 -ml-2 mr-0.5 shrink-0" />
+                      )}
+                      <NavIcon
+                        name={item.iconName}
+                        filled={active}
+                        className={`w-[18px] h-[18px] shrink-0 transition-transform duration-150 ${
+                          active ? 'text-indigo-700 dark:text-indigo-300' : 'group-hover:scale-110'
+                        }`}
+                      />
                       {t(item.labelKey)}
                     </button>
                   );
@@ -856,10 +1116,10 @@ export const Layout: React.FC<LayoutProps> = ({
                     setDrawerOpen(false);
                     setSwitcherOpen(true);
                   }}
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="group w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold transition-all duration-150 btn-press"
                 >
                   <span className="flex items-center gap-3">
-                    <Building2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    <Building2 className="w-[18px] h-[18px] text-indigo-600 dark:text-indigo-400 transition-transform duration-150 group-hover:scale-110" />
                     {isSuperAdmin ? t('switchOrAddBuilding') : t('switchBuilding')}
                   </span>
                   <span className="text-xs font-mono-num text-slate-400">{buildings.length}</span>
@@ -870,14 +1130,29 @@ export const Layout: React.FC<LayoutProps> = ({
                     setDrawerOpen(false);
                     onOpenSettingsSection(missingPropertyCount > 0 ? 'owner' : 'buildings');
                   }}
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className={`group w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between text-sm transition-all duration-150 btn-press ${
+                    isPropertyActive
+                      ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+                      : 'font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold'
+                  }`}
                 >
                   <span className="flex items-center gap-3">
-                    <Shield className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    {isPropertyActive && (
+                      <span className="w-[3.5px] h-4 rounded-full bg-indigo-600 dark:bg-indigo-400 -ml-2 mr-0.5 shrink-0" />
+                    )}
+                    <NavIcon
+                      name="property"
+                      filled={isPropertyActive}
+                      className={`w-[18px] h-[18px] transition-transform duration-150 ${
+                        isPropertyActive
+                          ? 'text-indigo-700 dark:text-indigo-300'
+                          : 'text-indigo-600 dark:text-indigo-400 group-hover:scale-110'
+                      }`}
+                    />
                     {t('propertyLessor')}
                   </span>
                   {missingPropertyCount > 0 && (
-                    <span className="text-xs font-mono-num font-bold text-rose-600">
+                    <span className="text-xs font-mono-num font-bold text-rose-600 dark:text-rose-400">
                       {missingPropertyCount}
                     </span>
                   )}
@@ -889,30 +1164,86 @@ export const Layout: React.FC<LayoutProps> = ({
                     if (onOpenTemplates) onOpenTemplates();
                     else onOpenSettingsSection('templates');
                   }}
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className={`group w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm transition-all duration-150 btn-press ${
+                    isTemplatesActive
+                      ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+                      : 'font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold'
+                  }`}
                 >
-                  <Layers className="w-4 h-4 text-rose-500" />
+                  {isTemplatesActive && (
+                    <span className="w-[3.5px] h-4 rounded-full bg-indigo-600 dark:bg-indigo-400 -ml-2 mr-0.5 shrink-0" />
+                  )}
+                  <NavIcon
+                    name="templates"
+                    filled={isTemplatesActive}
+                    className={`w-[18px] h-[18px] transition-transform duration-150 ${
+                      isTemplatesActive ? 'text-indigo-700 dark:text-indigo-300' : 'text-rose-500 group-hover:scale-110'
+                    }`}
+                  />
                   {t('templatesVersions')}
                 </button>
                 {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDrawerOpen(false);
-                      onOpenSettingsSection('team');
-                    }}
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    <span className="flex items-center gap-3">
-                      <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                      {t('teamAccess')}
-                    </span>
-                    {pendingReqCount > 0 && (
-                      <span className="text-xs font-mono-num font-bold text-rose-600">
-                        {pendingReqCount}
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDrawerOpen(false);
+                        onOpenSettingsSection('team');
+                      }}
+                      className={`group w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between text-sm transition-all duration-150 btn-press ${
+                        isTeamActive
+                          ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+                          : 'font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold'
+                      }`}
+                    >
+                      <span className="flex items-center gap-3">
+                        {isTeamActive && (
+                          <span className="w-[3.5px] h-4 rounded-full bg-indigo-600 dark:bg-indigo-400 -ml-2 mr-0.5 shrink-0" />
+                        )}
+                        <NavIcon
+                          name="team"
+                          filled={isTeamActive}
+                          className={`w-[18px] h-[18px] transition-transform duration-150 ${
+                            isTeamActive
+                              ? 'text-indigo-700 dark:text-indigo-300'
+                              : 'text-indigo-600 dark:text-indigo-400 group-hover:scale-110'
+                          }`}
+                        />
+                        {t('teamAccess')}
                       </span>
-                    )}
-                  </button>
+                      {pendingReqCount > 0 && (
+                        <span className="text-xs font-mono-num font-bold text-rose-600 dark:text-rose-400">
+                          {pendingReqCount}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDrawerOpen(false);
+                        onOpenSettingsSection('activity');
+                      }}
+                      className={`group w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm transition-all duration-150 btn-press ${
+                        isActivityActive
+                          ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+                          : 'font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold'
+                      }`}
+                    >
+                      {isActivityActive && (
+                        <span className="w-[3.5px] h-4 rounded-full bg-indigo-600 dark:bg-indigo-400 -ml-2 mr-0.5 shrink-0" />
+                      )}
+                      <NavIcon
+                        name="activity"
+                        filled={isActivityActive}
+                        className={`w-[18px] h-[18px] transition-transform duration-150 ${
+                          isActivityActive
+                            ? 'text-indigo-700 dark:text-indigo-300'
+                            : 'text-indigo-600 dark:text-indigo-400 group-hover:scale-110'
+                        }`}
+                      />
+                      {t('activityLog')}
+                    </button>
+                  </>
                 )}
               </div>
 
@@ -926,9 +1257,22 @@ export const Layout: React.FC<LayoutProps> = ({
                     setDrawerOpen(false);
                     onOpenSettingsSection('profile');
                   }}
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className={`group w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm transition-all duration-150 btn-press ${
+                    isProfileActive
+                      ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+                      : 'font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold'
+                  }`}
                 >
-                  <UserCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  {isProfileActive && (
+                    <span className="w-[3.5px] h-4 rounded-full bg-indigo-600 dark:bg-indigo-400 -ml-2 mr-0.5 shrink-0" />
+                  )}
+                  <UserCheck
+                    className={`w-[18px] h-[18px] transition-transform duration-150 ${
+                      isProfileActive
+                        ? 'text-indigo-700 dark:text-indigo-300'
+                        : 'text-indigo-600 dark:text-indigo-400 group-hover:scale-110'
+                    }`}
+                  />
                   {t('userProfile')}
                 </button>
                 <button
@@ -937,9 +1281,20 @@ export const Layout: React.FC<LayoutProps> = ({
                     setDrawerOpen(false);
                     onOpenSettingsSection('preferences');
                   }}
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className={`group w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm transition-all duration-150 btn-press ${
+                    isPrefsActive
+                      ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+                      : 'font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold'
+                  }`}
                 >
-                  <Bell className="w-4 h-4 text-amber-500" />
+                  {isPrefsActive && (
+                    <span className="w-[3.5px] h-4 rounded-full bg-indigo-600 dark:bg-indigo-400 -ml-2 mr-0.5 shrink-0" />
+                  )}
+                  <Bell
+                    className={`w-[18px] h-[18px] transition-transform duration-150 ${
+                      isPrefsActive ? 'text-indigo-700 dark:text-indigo-300' : 'text-amber-500 group-hover:scale-110'
+                    }`}
+                  />
                   {t('menuNotificationsPrefs')}
                 </button>
                 <button
@@ -949,17 +1304,30 @@ export const Layout: React.FC<LayoutProps> = ({
                     onOpenSettingsSection('menu');
                     onSelectTab('settings');
                   }}
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className={`group w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between text-sm transition-all duration-150 btn-press ${
+                    isSettingsHubActive
+                      ? 'text-indigo-700 dark:text-indigo-300 font-bold'
+                      : 'font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100/70 dark:hover:bg-slate-800/60 hover:text-indigo-700 dark:hover:text-indigo-200 hover:font-semibold'
+                  }`}
                 >
                   <span className="flex items-center gap-3">
-                    <Settings className="w-4 h-4 text-slate-500" />
+                    {isSettingsHubActive && (
+                      <span className="w-[3.5px] h-4 rounded-full bg-indigo-600 dark:bg-indigo-400 -ml-2 mr-0.5 shrink-0" />
+                    )}
+                    <NavIcon
+                      name="settings"
+                      filled={isSettingsHubActive}
+                      className={`w-[18px] h-[18px] transition-transform duration-150 ${
+                        isSettingsHubActive ? 'text-indigo-700 dark:text-indigo-300' : 'text-slate-500 group-hover:scale-110'
+                      }`}
+                    />
                     {t('allSettingsHub')}
                   </span>
                 </button>
               </div>
             </div>
 
-            <div className="shrink-0 px-4 sm:px-5 py-4 pb-safe-5 border-t border-slate-100 dark:border-slate-800 space-y-2">
+            <div className="shrink-0 px-4 sm:px-5 py-4 pb-safe-5 border-t border-slate-100 dark:border-slate-800 space-y-2 touch-none overscroll-none">
               <PWAInstallButton compact />
               {hasPin && (
                 <button
@@ -1064,7 +1432,7 @@ export const Layout: React.FC<LayoutProps> = ({
             >
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
-                  <FilePlus2 className="w-5 h-5" />
+                  <NavIcon name="agreements" filled className="w-5 h-5" />
                 </div>
                 <div>
                   <p className="text-sm font-bold">{t('quickNewAgreement')}</p>

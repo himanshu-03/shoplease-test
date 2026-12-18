@@ -16,7 +16,8 @@ import { useData } from '../contexts/DataContext';
 import { useI18n } from '../contexts/I18nContext';
 import { TenantHandshakeArt } from '../components/Illustrations';
 import { ModalShell } from '../components/ModalShell';
-import { LIMITS, type Tenant, type TenantType } from '../types';
+import { NumericInput } from '../components/NumericInput';
+import { LIMITS, PRIMARY_ID_TYPES, type Tenant, type TenantType } from '../types';
 import {
   currentMonthISO,
   formatDateDisplay,
@@ -27,9 +28,11 @@ import {
 import { buildWhatsappReminderUrl, loadWhatsappSettings } from '../utils/ledgerAndCsv';
 import { handleExternalLinkClick } from '../utils/nativeExport';
 import {
-  formatAadhaarInput,
+  PRIMARY_ID_OPTIONS,
+  formatIdByType,
   formatMobileInput,
   formatPanInput,
+  getIdPlaceholderByType,
   getMissingTenantFields,
   getTenantFieldErrors,
 } from '../utils/validation';
@@ -37,6 +40,7 @@ import {
 interface TenantsScreenProps {
   onOpenAgreement: (agreementId: string) => void;
   openCreateSignal?: number;
+  onConsumeCreateSignal?: () => void;
 }
 
 const TENANT_TYPE_LABELS: Record<TenantType, string> = {
@@ -69,12 +73,12 @@ const emptyTenantForm = (): Omit<
   rep: {
     name: '',
     fatherName: '',
-    age: 35,
+    age: 0,
     idType: 'Aadhaar',
     idMasked: '',
     idFull: '',
     panNo: '',
-    occupation: 'Business',
+    occupation: '',
   },
   address: '',
   phone: '',
@@ -84,6 +88,7 @@ const emptyTenantForm = (): Omit<
 export const TenantsScreen: React.FC<TenantsScreenProps> = ({
   onOpenAgreement,
   openCreateSignal = 0,
+  onConsumeCreateSignal,
 }) => {
   const { isAdmin } = useAuth();
   const { building, tenants, agreements, shops, saveTenant, deleteTenant } = useData();
@@ -117,8 +122,9 @@ export const TenantsScreen: React.FC<TenantsScreenProps> = ({
     if (openCreateSignal > 0) {
       setSelectedId(null);
       openCreate();
+      onConsumeCreateSignal?.();
     }
-  }, [openCreateSignal]);
+  }, [openCreateSignal, onConsumeCreateSignal]);
 
   const openEdit = (t: Tenant) => {
     setEditing(t);
@@ -127,8 +133,9 @@ export const TenantsScreen: React.FC<TenantsScreenProps> = ({
       name: t.name,
       rep: {
         ...t.rep,
+        idType: t.rep.idType || 'Aadhaar',
         panNo: t.rep.panNo || (t.rep.idType === 'PAN' ? t.rep.idFull : ''),
-        occupation: t.rep.occupation || 'Business',
+        occupation: t.rep.occupation || '',
       },
       address: t.address,
       phone: t.phone,
@@ -353,8 +360,8 @@ export const TenantsScreen: React.FC<TenantsScreenProps> = ({
         {isAdmin && (
           <div className="space-y-2">
             {confirmDelete ? (
-              <div className="rounded-2xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 p-4 flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm text-red-700 dark:text-red-300">
+              <div className="rounded-2xl border border-rose-200 dark:border-rose-900 bg-rose-50/80 dark:bg-rose-950/30 p-4 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm font-medium text-rose-800 dark:text-rose-200">
                   Delete tenant {selectedTenant.name} and linked agreements? This cannot be undone.
                 </p>
                 <div className="flex items-center gap-2">
@@ -365,7 +372,7 @@ export const TenantsScreen: React.FC<TenantsScreenProps> = ({
                       setConfirmDelete(false);
                       setDeleteError('');
                     }}
-                    className="min-h-[40px] rounded-xl border border-slate-200 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium"
+                    className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-1.5 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800 btn-press"
                   >
                     Cancel
                   </button>
@@ -385,8 +392,9 @@ export const TenantsScreen: React.FC<TenantsScreenProps> = ({
                         setDeleting(false);
                       }
                     }}
-                    className="min-h-[40px] rounded-xl bg-red-600 px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-60"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 px-4 py-1.5 text-xs font-semibold text-white shadow-xs disabled:opacity-60 btn-press"
                   >
+                    <Trash2 className="w-3.5 h-3.5" />
                     {deleting ? 'Deleting…' : 'Confirm Delete'}
                   </button>
                 </div>
@@ -398,13 +406,13 @@ export const TenantsScreen: React.FC<TenantsScreenProps> = ({
                   setDeleteError('');
                   setConfirmDelete(true);
                 }}
-                className="min-h-[44px] inline-flex items-center gap-2 text-sm text-red-600 dark:text-red-400 hover:underline"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-rose-200 dark:border-rose-900/80 bg-rose-50/70 dark:bg-rose-950/30 px-4 py-2 text-sm font-semibold text-rose-700 dark:text-rose-300 shadow-xs hover:bg-rose-100 dark:hover:bg-rose-950/50 hover:border-rose-300 dark:hover:border-rose-800 transition-colors btn-press"
               >
                 <Trash2 className="w-4 h-4" />
                 Delete Tenant
               </button>
             )}
-            {deleteError && <p className="text-xs text-red-600 dark:text-red-400">{deleteError}</p>}
+            {deleteError && <p className="text-xs text-rose-600 dark:text-rose-400 animate-shake">{deleteError}</p>}
           </div>
         )}
 
@@ -461,7 +469,7 @@ export const TenantsScreen: React.FC<TenantsScreenProps> = ({
   });
 
   return (
-    <div className="space-y-5 overflow-x-hidden animate-page-enter">
+    <div className="space-y-5 overflow-x-hidden">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight">{t('navTenants')}</h1>
@@ -676,10 +684,10 @@ export const TenantsScreen: React.FC<TenantsScreenProps> = ({
                       key={kind}
                       type="button"
                       onClick={() => setStagedFilters((f) => ({ ...f, type: kind }))}
-                      className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-medium text-left transition-colors ${
+                      className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs text-left transition-all duration-200 btn-press ${
                         stagedFilters.type === kind
-                          ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-semibold'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                          ? 'border-indigo-900 dark:border-indigo-500 bg-indigo-900 dark:bg-indigo-500 text-white font-semibold shadow-sm'
+                          : 'border-slate-200 dark:border-slate-700 font-medium text-slate-700 dark:text-slate-300 hover:font-semibold hover:bg-indigo-50/70 dark:hover:bg-slate-800/70 hover:border-indigo-200'
                       }`}
                     >
                       {kind === 'all' ? 'All Types' : TENANT_TYPE_LABELS[kind]}
@@ -704,10 +712,10 @@ export const TenantsScreen: React.FC<TenantsScreenProps> = ({
                     key={val}
                     type="button"
                     onClick={() => setStagedFilters((f) => ({ ...f, occupancy: val }))}
-                    className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-medium text-left transition-colors ${
+                    className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs text-left transition-all duration-200 btn-press ${
                       stagedFilters.occupancy === val
-                        ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-semibold'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                        ? 'border-indigo-900 dark:border-indigo-500 bg-indigo-900 dark:bg-indigo-500 text-white font-semibold shadow-sm'
+                        : 'border-slate-200 dark:border-slate-700 font-medium text-slate-700 dark:text-slate-300 hover:font-semibold hover:bg-indigo-50/70 dark:hover:bg-slate-800/70 hover:border-indigo-200'
                     }`}
                   >
                     {label}
@@ -723,10 +731,10 @@ export const TenantsScreen: React.FC<TenantsScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => setStagedFilters((f) => ({ ...f, floor: 'all' }))}
-                    className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-medium text-left ${
+                    className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs text-left transition-all duration-200 btn-press ${
                       stagedFilters.floor === 'all'
-                        ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-semibold'
-                        : 'border-slate-200 dark:border-slate-700'
+                        ? 'border-indigo-900 dark:border-indigo-500 bg-indigo-900 dark:bg-indigo-500 text-white font-semibold shadow-sm'
+                        : 'border-slate-200 dark:border-slate-700 font-medium text-slate-700 dark:text-slate-300 hover:font-semibold hover:bg-indigo-50/70 dark:hover:bg-slate-800/70 hover:border-indigo-200'
                     }`}
                   >
                     All Floors
@@ -736,10 +744,10 @@ export const TenantsScreen: React.FC<TenantsScreenProps> = ({
                       key={fl}
                       type="button"
                       onClick={() => setStagedFilters((f) => ({ ...f, floor: fl }))}
-                      className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-medium text-left truncate ${
+                      className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs text-left truncate transition-all duration-200 btn-press ${
                         stagedFilters.floor === fl
-                          ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-semibold'
-                          : 'border-slate-200 dark:border-slate-700'
+                          ? 'border-indigo-900 dark:border-indigo-500 bg-indigo-900 dark:bg-indigo-500 text-white font-semibold shadow-sm'
+                          : 'border-slate-200 dark:border-slate-700 font-medium text-slate-700 dark:text-slate-300 hover:font-semibold hover:bg-indigo-50/70 dark:hover:bg-slate-800/70 hover:border-indigo-200'
                       }`}
                     >
                       {fl}
@@ -795,6 +803,7 @@ export const TenantFormModal: React.FC<TenantFormModalProps> = ({
   const isEntity = form.type !== 'individual';
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitted, setSubmitted] = useState(false);
+  const [submitCount, setSubmitCount] = useState(0);
 
   const normalizedForValidation: TenantInputLike = {
     ...form,
@@ -822,6 +831,7 @@ export const TenantFormModal: React.FC<TenantFormModalProps> = ({
 
   const handleFormSubmit = (e: React.FormEvent) => {
     setSubmitted(true);
+    setSubmitCount((c) => c + 1);
     onSubmit(e);
   };
 
@@ -890,7 +900,7 @@ export const TenantFormModal: React.FC<TenantFormModalProps> = ({
               placeholder={isEntity ? 'Enter firm or company legal name' : 'Enter tenant full name'}
               className={inputCls('name')}
             />
-            {showErr('name') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showErr('name')}</p>}
+            {showErr('name') && <p key={`tname-${submitCount}`} className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showErr('name')}</p>}
           </div>
 
           {isEntity && (
@@ -909,7 +919,7 @@ export const TenantFormModal: React.FC<TenantFormModalProps> = ({
                 placeholder="Person signing on behalf of firm"
                 className={inputCls('repName')}
               />
-              {showErr('repName') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showErr('repName')}</p>}
+              {showErr('repName') && <p key={`trep-${submitCount}`} className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showErr('repName')}</p>}
             </div>
           )}
 
@@ -931,51 +941,88 @@ export const TenantFormModal: React.FC<TenantFormModalProps> = ({
                 placeholder="Enter father's or care-of name"
                 className={inputCls('fatherName')}
               />
-              {showErr('fatherName') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showErr('fatherName')}</p>}
+              {showErr('fatherName') && <p key={`tfath-${submitCount}`} className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showErr('fatherName')}</p>}
             </div>
             <div className="space-y-1">
               <label htmlFor="ten-age" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                 Age *
               </label>
-              <input
+              <NumericInput
                 id="ten-age"
-                type="number"
                 required
-                min={18}
-                max={120}
-                value={form.rep.age || ''}
+                maxValue={120}
+                value={form.rep.age}
                 onBlur={() => markTouched('age')}
-                onChange={(e) => setForm((f) => ({ ...f, rep: { ...f.rep, age: Number(e.target.value) } }))}
+                onValueChange={(val) => setForm((f) => ({ ...f, rep: { ...f.rep, age: val } }))}
+                placeholder="e.g. 42"
                 className={inputCls('age', 'font-mono-num')}
               />
-              {showErr('age') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showErr('age')}</p>}
+              {showErr('age') && <p key={`tage-${submitCount}`} className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showErr('age')}</p>}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label htmlFor="ten-idtype" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+                Primary ID Type *
+              </label>
+              <select
+                id="ten-idtype"
+                value={form.rep.idType || 'Aadhaar'}
+                onChange={(e) => {
+                  const nextType = e.target.value as Tenant['rep']['idType'];
+                  setForm((f) => ({
+                    ...f,
+                    rep: {
+                      ...f.rep,
+                      idType: nextType,
+                      idFull: formatIdByType(f.rep.idFull, nextType),
+                    },
+                  }));
+                }}
+                className={inputCls('idType')}
+              >
+                {PRIMARY_ID_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+                {!PRIMARY_ID_TYPES.includes(form.rep.idType as (typeof PRIMARY_ID_TYPES)[number]) && (
+                  <option value={form.rep.idType}>{form.rep.idType}</option>
+                )}
+              </select>
+            </div>
             <div className="space-y-1">
               <label htmlFor="ten-idnum" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
-                Aadhaar No. (12 digits) *
+                {!form.rep.idType || form.rep.idType === 'Aadhaar'
+                  ? 'Aadhaar No. (12 digits) *'
+                  : `${form.rep.idType} No. *`}
               </label>
               <input
                 id="ten-idnum"
                 type="text"
-                inputMode="numeric"
+                inputMode={!form.rep.idType || form.rep.idType === 'Aadhaar' ? 'numeric' : 'text'}
                 required
-                maxLength={14}
+                maxLength={!form.rep.idType || form.rep.idType === 'Aadhaar' ? 14 : 24}
                 value={form.rep.idFull}
                 onBlur={() => markTouched('idFull')}
                 onChange={(e) =>
                   setForm((f) => ({
                     ...f,
-                    rep: { ...f.rep, idType: 'Aadhaar', idFull: formatAadhaarInput(e.target.value) },
+                    rep: {
+                      ...f.rep,
+                      idFull: formatIdByType(e.target.value, f.rep.idType),
+                    },
                   }))
                 }
-                placeholder="Enter 12-digit Aadhaar"
+                placeholder={getIdPlaceholderByType(form.rep.idType)}
                 className={inputCls('idFull', 'font-mono-num')}
               />
-              {showErr('idFull') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showErr('idFull')}</p>}
+              {showErr('idFull') && <p key={`tid-${submitCount}`} className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showErr('idFull')}</p>}
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <label htmlFor="ten-pan" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                 PAN No. (10 characters) *
@@ -993,10 +1040,10 @@ export const TenantFormModal: React.FC<TenantFormModalProps> = ({
                     rep: { ...f.rep, panNo: formatPanInput(e.target.value) },
                   }))
                 }
-                placeholder="Enter 10-character PAN"
+                placeholder="e.g. AJDPG0204A"
                 className={inputCls('panNo', 'font-mono-num uppercase')}
               />
-              {showErr('panNo') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showErr('panNo')}</p>}
+              {showErr('panNo') && <p key={`tpan-${submitCount}`} className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showErr('panNo')}</p>}
             </div>
             <div className="space-y-1">
               <label htmlFor="ten-occ" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
@@ -1015,10 +1062,10 @@ export const TenantFormModal: React.FC<TenantFormModalProps> = ({
                     rep: { ...f.rep, occupation: e.target.value },
                   }))
                 }
-                placeholder="Enter occupation"
+                placeholder="e.g. Business"
                 className={inputCls('occupation')}
               />
-              {showErr('occupation') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showErr('occupation')}</p>}
+              {showErr('occupation') && <p key={`tocc-${submitCount}`} className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showErr('occupation')}</p>}
             </div>
           </div>
 
@@ -1036,10 +1083,10 @@ export const TenantFormModal: React.FC<TenantFormModalProps> = ({
                 value={form.phone}
                 onBlur={() => markTouched('phone')}
                 onChange={(e) => setForm((f) => ({ ...f, phone: formatMobileInput(e.target.value) }))}
-                placeholder="Enter 10-digit mobile"
+                placeholder="e.g. 9876543210"
                 className={inputCls('phone', 'font-mono-num')}
               />
-              {showErr('phone') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showErr('phone')}</p>}
+              {showErr('phone') && <p key={`tph-${submitCount}`} className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showErr('phone')}</p>}
             </div>
             <div className="space-y-1">
               <label htmlFor="ten-email" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
@@ -1052,10 +1099,10 @@ export const TenantFormModal: React.FC<TenantFormModalProps> = ({
                 value={form.email}
                 onBlur={() => markTouched('email')}
                 onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-                placeholder="name@company.com"
+                placeholder="e.g. name@company.com"
                 className={inputCls('email')}
               />
-              {showErr('email') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showErr('email')}</p>}
+              {showErr('email') && <p key={`temail-${submitCount}`} className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showErr('email')}</p>}
             </div>
           </div>
 
@@ -1081,11 +1128,11 @@ export const TenantFormModal: React.FC<TenantFormModalProps> = ({
                   : 'border-slate-200 dark:border-slate-700 focus:ring-indigo-600'
               }`}
             />
-            {showErr('address') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showErr('address')}</p>}
+            {showErr('address') && <p key={`taddr-${submitCount}`} className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showErr('address')}</p>}
           </div>
 
           {error && (
-            <p className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-xl p-2.5 animate-shake">
+            <p key={`ten-err-${submitCount}`} className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-xl p-2.5 animate-shake">
               {error}
             </p>
           )}

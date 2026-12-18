@@ -81,7 +81,7 @@
         "buildingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "type": { "type": "string", "enum": ["individual", "proprietorship", "partnership", "company"] },
         "name": { "type": "string", "minLength": 1, "maxLength": 160 },
-        "rep": { "type": "object", "description": "Representative details including name, fatherName, age, idType, idMasked, idFull, optional panNo and occupation." },
+        "rep": { "type": "object", "description": "Representative details including name, fatherName, age, idType (Aadhaar, Driving Licence, Passport, Voter ID, PAN, Other), idMasked, idFull, optional panNo and occupation." },
         "address": { "type": "string", "minLength": 1, "maxLength": 400 },
         "phone": { "type": "string", "minLength": 6, "maxLength": 24 },
         "email": { "type": "string", "maxLength": 254 },
@@ -221,15 +221,18 @@
     },
     "AuditEvent": {
       "title": "AuditEvent",
-      "description": "Append-only audit log entry.",
+      "description": "Append-only premise activity audit log entry.",
       "type": "object",
       "properties": {
         "buildingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "whoUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "whoEmail": { "type": "string", "maxLength": 254 },
+        "whoName": { "type": "string", "maxLength": 120 },
         "action": { "type": "string", "maxLength": 60 },
         "target": { "type": "string", "maxLength": 60 },
         "targetId": { "type": "string", "maxLength": 128 },
+        "targetLabel": { "type": "string", "maxLength": 160 },
+        "summary": { "type": "string", "maxLength": 400 },
         "at": { "type": "string", "format": "date-time" }
       },
       "required": ["buildingId", "whoUid", "whoEmail", "action", "target", "targetId", "at"]

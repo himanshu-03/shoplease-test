@@ -1,13 +1,13 @@
 # Privacy Policy for ShopLease
 
-**Effective Date:** December 17, 2026  
+**Effective Date:** December 18, 2026  
 **App Package:** `com.himanshu.shoplease`
 
 ShopLease is a commercial shop lease deed, furniture hire agreement, and rent ledger workspace designed for property owners and authorized team helpers.
 
 ## 1. Information We Collect & Store
 - **Account Information:** Name, email address, and authentication state via Firebase Authentication (Email/Password or Google Sign-In).
-- **Property & Agreement Records:** Building profiles, lessor KYC details (stored only in your private workspace), shop unit metadata, tenant KYC/contact records, rent agreement terms, and monthly payment logs stored in Google Cloud Firestore (`buildings`, `users`, `accessRequests`).
+- **Property & Agreement Records:** Building profiles, lessor KYC details (stored only in your private workspace), shop unit metadata, tenant KYC/contact records, rent agreement terms, audit history, and monthly payment logs stored in Google Cloud Firestore (`buildings`, `users`, `accessRequests`).
 - **Device Preferences:** Language, theme, PIN lock hash, and reminder preferences stored locally on your device (`localStorage`).
 
 ## 2. How Data Is Used

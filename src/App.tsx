@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
+import { AppLoadingSplash } from './components/AppLoadingSplash';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import {
   Layout,
@@ -59,6 +60,14 @@ const AppShell: React.FC = () => {
 };
 
 const AuthenticatedWorkspace: React.FC = () => {
+  const { loading, loadingProgress, loadingStage } = useData();
+  if (loading) {
+    return <AppLoadingSplash progress={loadingProgress} stage={loadingStage} />;
+  }
+  return <AuthenticatedWorkspaceReady />;
+};
+
+const AuthenticatedWorkspaceReady: React.FC = () => {
   const { building, shops, tenants, agreements, payments, createBuilding } = useData();
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [settingsSection, setSettingsSection] = useState<SettingsSectionTarget>('menu');
@@ -75,11 +84,17 @@ const AuthenticatedWorkspace: React.FC = () => {
   const [showNewBuilding, setShowNewBuilding] = useState(false);
   const [newBldName, setNewBldName] = useState('');
   const [newBldAddr, setNewBldAddr] = useState('');
-  const [newBldFloors, setNewBldFloors] = useState(3);
-  const [newBldCity, setNewBldCity] = useState(building?.defaults.executionPlace || 'Hyderabad');
+  const [newBldFloors, setNewBldFloors] = useState(0);
+  const [newBldCity, setNewBldCity] = useState(building?.defaults.executionPlace || '');
   const [copyOwner, setCopyOwner] = useState(true);
   const [creatingBuilding, setCreatingBuilding] = useState(false);
   const [buildingError, setBuildingError] = useState('');
+
+  const clearCreateSignals = () => {
+    setShopCreateSignal(0);
+    setTenantCreateSignal(0);
+    setTemplateCreateSignal(0);
+  };
 
   // Wizard Modal State
   const [wizardOpen, setWizardOpen] = useState(false);
@@ -312,8 +327,8 @@ const AuthenticatedWorkspace: React.FC = () => {
       setBuildingError('');
       setNewBldName('');
       setNewBldAddr('');
-      setNewBldFloors(3);
-      setNewBldCity(building?.defaults.executionPlace || 'Hyderabad');
+      setNewBldFloors(0);
+      setNewBldCity(building?.defaults.executionPlace || '');
       setShowNewBuilding(true);
     }
   };
@@ -354,6 +369,7 @@ const AuthenticatedWorkspace: React.FC = () => {
   };
 
   const openTemplatesInAgreements = () => {
+    clearCreateSignals();
     setSelectedAgreementId(null);
     setAgreementsViewMode('templates');
     setActiveTab('agreements');
@@ -366,6 +382,7 @@ const AuthenticatedWorkspace: React.FC = () => {
       activeSettingsSection={settingsSection}
       missingPropertyCount={missingPropertyCount}
       onSelectTab={(tab) => {
+        clearCreateSignals();
         setActiveTab(tab);
         if (tab !== 'premise') setSelectedShopId(null);
         if (tab !== 'agreements') setSelectedAgreementId(null);
@@ -373,12 +390,14 @@ const AuthenticatedWorkspace: React.FC = () => {
       }}
       onOpenTemplates={openTemplatesInAgreements}
       onOpenSettingsSection={(sec) => {
+        clearCreateSignals();
         setSettingsSection(sec);
         setActiveTab('settings');
       }}
       onQuickAction={handleQuickAction}
       attentionItems={attentionItems}
       onResolveAttention={(item) => {
+        clearCreateSignals();
         if (item.kind === 'profile') {
           const ownerMissing = getMissingOwnerProfileFields(building);
           const bldMissing = getMissingBuildingInfoFields(building);
@@ -395,20 +414,24 @@ const AuthenticatedWorkspace: React.FC = () => {
         <HomeScreen
           onNewAgreement={openNewWizard}
           onOpenShop={(shopId) => {
+            clearCreateSignals();
             setSelectedShopId(shopId);
             setActiveTab('premise');
           }}
           onNavigate={(tab) => {
+            clearCreateSignals();
             if (tab === 'agreements') setAgreementsViewMode('list');
             setActiveTab(tab);
           }}
           onOpenLedger={() => {
+            clearCreateSignals();
             setSelectedAgreementId(null);
             setAgreementsViewMode('ledger');
             setActiveTab('agreements');
           }}
           onOpenTemplates={openTemplatesInAgreements}
           onOpenSettingsSection={(sec) => {
+            clearCreateSignals();
             setSettingsSection(sec);
             setActiveTab('settings');
           }}
@@ -421,6 +444,7 @@ const AuthenticatedWorkspace: React.FC = () => {
           onSelectShop={setSelectedShopId}
           onNewAgreementForShop={(shopId) => openNewWizard(shopId)}
           onOpenAgreement={(agrId) => {
+            clearCreateSignals();
             setAgreementsViewMode('list');
             setSelectedAgreementId(agrId);
             setActiveTab('agreements');
@@ -428,17 +452,20 @@ const AuthenticatedWorkspace: React.FC = () => {
           onEditAgreement={openEditWizard}
           onRenewAgreement={openRenewWizard}
           openCreateSignal={shopCreateSignal}
+          onConsumeCreateSignal={() => setShopCreateSignal(0)}
         />
       )}
 
       {activeTab === 'tenants' && (
         <TenantsScreen
           onOpenAgreement={(agrId) => {
+            clearCreateSignals();
             setAgreementsViewMode('list');
             setSelectedAgreementId(agrId);
             setActiveTab('agreements');
           }}
           openCreateSignal={tenantCreateSignal}
+          onConsumeCreateSignal={() => setTenantCreateSignal(0)}
         />
       )}
 
@@ -449,6 +476,7 @@ const AuthenticatedWorkspace: React.FC = () => {
           viewMode={agreementsViewMode}
           onChangeViewMode={setAgreementsViewMode}
           openCreateTemplateSignal={templateCreateSignal}
+          onConsumeCreateTemplateSignal={() => setTemplateCreateSignal(0)}
           onNewAgreement={() => openNewWizard()}
           onEditAgreement={openEditWizard}
           onRenewAgreement={openRenewWizard}
@@ -461,6 +489,7 @@ const AuthenticatedWorkspace: React.FC = () => {
           activeSection={settingsSection}
           onChangeSection={setSettingsSection}
           openCreateTemplateSignal={templateCreateSignal}
+          onConsumeCreateTemplateSignal={() => setTemplateCreateSignal(0)}
           onOpenTemplatesInAgreements={openTemplatesInAgreements}
         />
       )}

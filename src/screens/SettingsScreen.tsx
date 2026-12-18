@@ -10,11 +10,13 @@ import {
   Download,
   FileText,
   Globe,
+  History,
   Lock,
   LogOut,
   MessageCircle,
   Plus,
   RefreshCw,
+  Search,
   Shield,
   SlidersHorizontal,
   Trash2,
@@ -28,6 +30,7 @@ import { LanguageSegmentedSwitch, useI18n } from '../contexts/I18nContext';
 import { useTheme, type ThemeMode } from '../contexts/ThemeContext';
 import { BellReminderArt } from '../components/Illustrations';
 import { ModalShell } from '../components/ModalShell';
+import { NumericInput } from '../components/NumericInput';
 import { PrivacyPolicyModal } from '../components/PrivacyPolicyModal';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { TemplatesStudio } from '../components/TemplatesStudio';
@@ -44,7 +47,7 @@ import {
   saveReminderSettings,
   type ReminderSettings,
 } from '../utils/notifications';
-import { DEFAULT_BUILDING_ID, type Building, type MemberRole } from '../types';
+import { DEFAULT_BUILDING_ID, type AuditEvent, type Building, type MemberRole } from '../types';
 import { todayISO } from '../utils/indianFormat';
 import { APP_BUILD_CODE, APP_VERSION, saveTextFileToDevice } from '../utils/nativeExport';
 import {
@@ -67,6 +70,7 @@ interface SettingsScreenProps {
   activeSection?: SettingsSectionTarget;
   onChangeSection?: (section: SettingsSectionTarget) => void;
   openCreateTemplateSignal?: number;
+  onConsumeCreateTemplateSignal?: () => void;
   openCreateBuildingSignal?: number;
   onOpenTemplatesInAgreements?: () => void;
 }
@@ -75,6 +79,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   activeSection = 'menu',
   onChangeSection,
   openCreateTemplateSignal = 0,
+  onConsumeCreateTemplateSignal,
   openCreateBuildingSignal = 0,
 }) => {
   const {
@@ -100,7 +105,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     members,
     requests,
     buildingMembersMap,
+    auditEvents,
+    auditLoading,
     switchBuilding,
+    fetchBuildingAuditEvents,
     createBuilding,
     saveBuilding,
     deleteBuilding,
@@ -139,13 +147,46 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const markTouched = (key: string) =>
     setTouchedFields((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
 
+  // Activity Log State
+  const [logBuildingId, setLogBuildingId] = useState<string>(activeBuildingId || '');
+  const [customLogEvents, setCustomLogEvents] = useState<AuditEvent[] | null>(null);
+  const [customLogLoading, setCustomLogLoading] = useState(false);
+  const [logSearch, setLogSearch] = useState('');
+  const [logTargetFilter, setLogTargetFilter] = useState<string>('all');
+  const [logActionFilter, setLogActionFilter] = useState<string>('all');
+  const [logActorFilter, setLogActorFilter] = useState<string>('all');
+  const [logPeriodFilter, setLogPeriodFilter] = useState<'all' | 'today' | '7d' | '30d'>('all');
+
+  useEffect(() => {
+    if (activeBuildingId && section !== 'activity') {
+      setLogBuildingId(activeBuildingId);
+      setCustomLogEvents(null);
+    }
+  }, [activeBuildingId, section]);
+
+  const loadCustomLog = async (targetBId: string) => {
+    if (!targetBId || targetBId === activeBuildingId) {
+      setCustomLogEvents(null);
+      return;
+    }
+    setCustomLogLoading(true);
+    try {
+      const list = await fetchBuildingAuditEvents(targetBId);
+      setCustomLogEvents(list);
+    } catch (err) {
+      setError((err as Error).message || 'Could not load building activity log.');
+    } finally {
+      setCustomLogLoading(false);
+    }
+  };
+
   // Building & Owner Form
   const [bForm, setBForm] = useState<
     Pick<Building, 'name' | 'address' | 'floors' | 'ownerProfile' | 'defaults'>
   >({
     name: building?.name || '',
     address: building?.address || '',
-    floors: building?.floors || 2,
+    floors: building?.floors || 0,
     ownerProfile: building?.ownerProfile || {
       name: '',
       fatherName: '',
@@ -157,12 +198,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       phone: '',
     },
     defaults: building?.defaults || {
-      dueDay: 5,
-      noticeDays: 60,
-      escalationPct: 15,
-      escalationYears: 2,
+      dueDay: 0,
+      noticeDays: 0,
+      escalationPct: 0,
+      escalationYears: 0,
       gst: false,
-      executionPlace: 'Hyderabad',
+      executionPlace: '',
     },
   });
 
@@ -182,8 +223,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [showNewBuilding, setShowNewBuilding] = useState(false);
   const [newBldName, setNewBldName] = useState('');
   const [newBldAddr, setNewBldAddr] = useState('');
-  const [newBldFloors, setNewBldFloors] = useState(2);
-  const [newBldCity, setNewBldCity] = useState(building?.defaults.executionPlace || 'Hyderabad');
+  const [newBldFloors, setNewBldFloors] = useState(0);
+  const [newBldCity, setNewBldCity] = useState(building?.defaults.executionPlace || '');
   const [copyOwner, setCopyOwner] = useState(true);
   const [creatingBuilding, setCreatingBuilding] = useState(false);
 
@@ -329,6 +370,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       setShowNewBuilding(false);
       setNewBldName('');
       setNewBldAddr('');
+      setNewBldFloors(0);
       flash('New building created and activated.');
     } catch (err) {
       setError((err as Error).message || 'Could not create building.');
@@ -440,6 +482,21 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         },
       ],
     },
+    ...(isAdmin
+      ? [
+          {
+            title: 'Premise History & Audit',
+            items: [
+              {
+                id: 'activity' as SettingsSectionTarget,
+                label: t('activityLog'),
+                subtitle: `${auditEvents.length} recorded change${auditEvents.length === 1 ? '' : 's'} in ${building?.name || 'premise'}`,
+                icon: History,
+              },
+            ],
+          },
+        ]
+      : []),
     {
       title: 'Data & Backups',
       items: [
@@ -456,7 +513,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   // Streamlined Settings Hub View (items not already placed directly in navbars/drawers)
   if (section === 'menu') {
     return (
-      <div className="space-y-6 animate-page-enter">
+      <div className="space-y-6">
         <div className="flex items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">{t('navSettings')}</h1>
@@ -519,6 +576,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </div>
             </section>
           ))}
+
           <section className="space-y-2">
             <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-slate-400">
               About &amp; Legal
@@ -573,7 +631,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   }
 
   return (
-    <div key={section} className="space-y-5 animate-page-enter">
+    <div key={section === 'owner' || section === 'buildings' ? 'property' : section} className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
@@ -585,14 +643,22 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </button>
 
         {(section === 'owner' || section === 'buildings') && (
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-indigo-50/80 dark:bg-slate-800">
+          <div className="relative grid grid-cols-2 p-1 rounded-xl bg-white dark:bg-slate-900 border border-indigo-100 dark:border-slate-800 shadow-sm">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1 bottom-1 left-1 z-0 rounded-lg bg-indigo-900 dark:bg-indigo-500 shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+              style={{
+                width: 'calc((100% - 8px) / 2)',
+                transform: `translate3d(${section === 'buildings' ? 100 : 0}%, 0, 0)`,
+              }}
+            />
             <button
               type="button"
               onClick={() => setSection('owner')}
-              className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
+              className={`relative z-10 min-h-[36px] px-3 py-1 rounded-lg text-xs transition-all duration-150 whitespace-nowrap btn-press ${
                 section === 'owner'
-                  ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300'
+                  ? 'text-white font-semibold'
+                  : 'font-medium text-slate-600 dark:text-slate-300 hover:font-semibold hover:text-indigo-800 dark:hover:text-indigo-200'
               }`}
             >
               Owner KYC{savedOwnerMissing.length > 0 ? ` (${savedOwnerMissing.length})` : ''}
@@ -600,10 +666,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             <button
               type="button"
               onClick={() => setSection('buildings')}
-              className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
+              className={`relative z-10 min-h-[36px] px-3 py-1 rounded-lg text-xs transition-all duration-150 whitespace-nowrap btn-press ${
                 section === 'buildings'
-                  ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300'
+                  ? 'text-white font-semibold'
+                  : 'font-medium text-slate-600 dark:text-slate-300 hover:font-semibold hover:text-indigo-800 dark:hover:text-indigo-200'
               }`}
             >
               Buildings ({buildings.length})
@@ -782,7 +848,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
       {/* Multi-Building Management Sub-Page */}
       {section === 'buildings' && (
-        <div className="space-y-5">
+        <div key="sec-buildings" className="space-y-5 animate-page-flow-next">
           <div className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -839,9 +905,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                         onClick={() => setBuildingToDelete(b)}
                         aria-label={`Delete ${b.name}`}
                         title={`Delete ${b.name}`}
-                        className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 shrink-0"
+                        className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-900/80 bg-rose-50/70 dark:bg-rose-950/30 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 shadow-xs hover:bg-rose-100 dark:hover:bg-rose-950/50 hover:border-rose-300 dark:hover:border-rose-800 transition-colors shrink-0 btn-press"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Delete
                       </button>
                     )}
                   </div>
@@ -875,24 +942,23 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   onChange={(e) => setBForm((b) => ({ ...b, name: e.target.value }))}
                   className={fieldCls(showBldErr('name'))}
                 />
-                {showBldErr('name') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showBldErr('name')}</p>}
+                {showBldErr('name') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showBldErr('name')}</p>}
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                   Floors *
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   required
-                  min={1}
-                  max={100}
                   disabled={!isAdmin}
+                  maxValue={100}
+                  placeholder="e.g. 2"
                   value={bForm.floors}
                   onBlur={() => markTouched('bld_floors')}
-                  onChange={(e) => setBForm((b) => ({ ...b, floors: Number(e.target.value) }))}
+                  onValueChange={(val) => setBForm((b) => ({ ...b, floors: val }))}
                   className={fieldCls(showBldErr('floors'), 'font-mono-num')}
                 />
-                {showBldErr('floors') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showBldErr('floors')}</p>}
+                {showBldErr('floors') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showBldErr('floors')}</p>}
               </div>
               <div className="sm:col-span-3 space-y-1">
                 <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
@@ -911,7 +977,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   onChange={(e) => setBForm((b) => ({ ...b, address: e.target.value }))}
                   className={fieldCls(showBldErr('address'))}
                 />
-                {showBldErr('address') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showBldErr('address')}</p>}
+                {showBldErr('address') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showBldErr('address')}</p>}
               </div>
             </div>
             {isAdmin && (
@@ -932,9 +998,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       {/* Owner Legal Profile Sub-Page */}
       {section === 'owner' && (
         <form
+          key="sec-owner"
           onSubmit={(e) => handleSaveSection(e, 'owner')}
           noValidate
-          className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 shadow-sm"
+          className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5 shadow-sm animate-page-flow-prev"
         >
           <div>
             <h2 className="text-lg font-bold">Owner (Lessor) Details</h2>
@@ -979,7 +1046,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 }
                 className={fieldCls(showOwnerErr('name'))}
               />
-              {showOwnerErr('name') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showOwnerErr('name')}</p>}
+              {showOwnerErr('name') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showOwnerErr('name')}</p>}
             </div>
             <div className="space-y-1">
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Father&apos;s Name *</label>
@@ -994,24 +1061,23 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 }
                 className={fieldCls(showOwnerErr('fatherName'))}
               />
-              {showOwnerErr('fatherName') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showOwnerErr('fatherName')}</p>}
+              {showOwnerErr('fatherName') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showOwnerErr('fatherName')}</p>}
             </div>
             <div className="space-y-1">
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Age (18–120) *</label>
-              <input
-                type="number"
+              <NumericInput
                 required
-                min={18}
-                max={120}
                 disabled={!isAdmin}
-                value={bForm.ownerProfile.age || ''}
+                maxValue={120}
+                placeholder="e.g. 64"
+                value={bForm.ownerProfile.age}
                 onBlur={() => markTouched('own_age')}
-                onChange={(e) =>
-                  setBForm((b) => ({ ...b, ownerProfile: { ...b.ownerProfile, age: Number(e.target.value) } }))
+                onValueChange={(val) =>
+                  setBForm((b) => ({ ...b, ownerProfile: { ...b.ownerProfile, age: val } }))
                 }
                 className={fieldCls(showOwnerErr('age'), 'font-mono-num')}
               />
-              {showOwnerErr('age') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showOwnerErr('age')}</p>}
+              {showOwnerErr('age') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showOwnerErr('age')}</p>}
             </div>
             <div className="space-y-1">
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Occupation *</label>
@@ -1019,6 +1085,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 type="text"
                 required
                 disabled={!isAdmin}
+                placeholder="e.g. Business"
                 value={bForm.ownerProfile.occupation}
                 onBlur={() => markTouched('own_occupation')}
                 onChange={(e) =>
@@ -1026,7 +1093,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 }
                 className={fieldCls(showOwnerErr('occupation'))}
               />
-              {showOwnerErr('occupation') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showOwnerErr('occupation')}</p>}
+              {showOwnerErr('occupation') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showOwnerErr('occupation')}</p>}
             </div>
             <div className="space-y-1">
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Aadhaar No. (12 digits) *</label>
@@ -1047,7 +1114,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 }
                 className={fieldCls(showOwnerErr('aadhaarMasked'), 'font-mono-num tracking-wide')}
               />
-              {showOwnerErr('aadhaarMasked') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showOwnerErr('aadhaarMasked')}</p>}
+              {showOwnerErr('aadhaarMasked') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showOwnerErr('aadhaarMasked')}</p>}
             </div>
             <div className="space-y-1">
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">PAN No. (10 characters) *</label>
@@ -1067,7 +1134,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 }
                 className={fieldCls(showOwnerErr('panMasked'), 'font-mono-num uppercase')}
               />
-              {showOwnerErr('panMasked') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showOwnerErr('panMasked')}</p>}
+              {showOwnerErr('panMasked') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showOwnerErr('panMasked')}</p>}
             </div>
             <div className="space-y-1">
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Owner Mobile (10 digits) *</label>
@@ -1088,7 +1155,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 }
                 className={fieldCls(showOwnerErr('phone'), 'font-mono-num')}
               />
-              {showOwnerErr('phone') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showOwnerErr('phone')}</p>}
+              {showOwnerErr('phone') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showOwnerErr('phone')}</p>}
             </div>
             <div className="space-y-1">
               <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
@@ -1106,7 +1173,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 }
                 className={fieldCls(showOwnerErr('address'))}
               />
-              {showOwnerErr('address') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showOwnerErr('address')}</p>}
+              {showOwnerErr('address') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showOwnerErr('address')}</p>}
             </div>
           </div>
 
@@ -1138,71 +1205,70 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
             <div className="space-y-1">
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Rent Due Day *</label>
-              <input
-                type="number"
+              <NumericInput
                 required
-                min={1}
-                max={28}
                 disabled={!isAdmin}
+                maxValue={28}
+                placeholder="e.g. 5"
                 value={bForm.defaults.dueDay}
                 onBlur={() => markTouched('def_dueDay')}
-                onChange={(e) =>
-                  setBForm((b) => ({ ...b, defaults: { ...b.defaults, dueDay: Number(e.target.value) } }))
+                onValueChange={(val) =>
+                  setBForm((b) => ({ ...b, defaults: { ...b.defaults, dueDay: val } }))
                 }
                 className={fieldCls(showDefErr('dueDay'), 'font-mono-num')}
               />
-              {showDefErr('dueDay') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showDefErr('dueDay')}</p>}
+              {showDefErr('dueDay') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showDefErr('dueDay')}</p>}
             </div>
             <div className="space-y-1">
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Notice Period (days) *</label>
-              <input
-                type="number"
+              <NumericInput
                 required
-                min={0}
-                max={365}
                 disabled={!isAdmin}
+                emptyWhenZero={false}
+                maxValue={365}
+                placeholder="e.g. 60"
                 value={bForm.defaults.noticeDays}
                 onBlur={() => markTouched('def_noticeDays')}
-                onChange={(e) =>
-                  setBForm((b) => ({ ...b, defaults: { ...b.defaults, noticeDays: Number(e.target.value) } }))
+                onValueChange={(val) =>
+                  setBForm((b) => ({ ...b, defaults: { ...b.defaults, noticeDays: val } }))
                 }
                 className={fieldCls(showDefErr('noticeDays'), 'font-mono-num')}
               />
-              {showDefErr('noticeDays') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showDefErr('noticeDays')}</p>}
+              {showDefErr('noticeDays') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showDefErr('noticeDays')}</p>}
             </div>
             <div className="space-y-1">
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Escalation % *</label>
-              <input
-                type="number"
+              <NumericInput
                 required
-                min={0}
-                max={100}
                 disabled={!isAdmin}
+                allowDecimal
+                emptyWhenZero={false}
+                maxValue={100}
+                placeholder="e.g. 15"
                 value={bForm.defaults.escalationPct}
                 onBlur={() => markTouched('def_escalationPct')}
-                onChange={(e) =>
-                  setBForm((b) => ({ ...b, defaults: { ...b.defaults, escalationPct: Number(e.target.value) } }))
+                onValueChange={(val) =>
+                  setBForm((b) => ({ ...b, defaults: { ...b.defaults, escalationPct: val } }))
                 }
                 className={fieldCls(showDefErr('escalationPct'), 'font-mono-num')}
               />
-              {showDefErr('escalationPct') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showDefErr('escalationPct')}</p>}
+              {showDefErr('escalationPct') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showDefErr('escalationPct')}</p>}
             </div>
             <div className="space-y-1">
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Escalation Every (yrs) *</label>
-              <input
-                type="number"
+              <NumericInput
                 required
-                min={1}
-                max={10}
                 disabled={!isAdmin}
+                maxValue={10}
+                placeholder="e.g. 2"
                 value={bForm.defaults.escalationYears}
                 onBlur={() => markTouched('def_escalationYears')}
-                onChange={(e) =>
-                  setBForm((b) => ({ ...b, defaults: { ...b.defaults, escalationYears: Number(e.target.value) } }))
+                onValueChange={(val) =>
+                  setBForm((b) => ({ ...b, defaults: { ...b.defaults, escalationYears: val } }))
                 }
                 className={fieldCls(showDefErr('escalationYears'), 'font-mono-num')}
               />
-              {showDefErr('escalationYears') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showDefErr('escalationYears')}</p>}
+              {showDefErr('escalationYears') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showDefErr('escalationYears')}</p>}
             </div>
             <div className="space-y-1">
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Execution City *</label>
@@ -1210,6 +1276,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 type="text"
                 required
                 disabled={!isAdmin}
+                placeholder="e.g. Secunderabad"
                 value={bForm.defaults.executionPlace}
                 onBlur={() => markTouched('def_executionPlace')}
                 onChange={(e) =>
@@ -1217,7 +1284,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 }
                 className={fieldCls(showDefErr('executionPlace'))}
               />
-              {showDefErr('executionPlace') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showDefErr('executionPlace')}</p>}
+              {showDefErr('executionPlace') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showDefErr('executionPlace')}</p>}
             </div>
             <div className="flex items-end pb-2">
               <label className="inline-flex items-center gap-2 text-sm">
@@ -1251,7 +1318,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
       {/* Templates Studio Sub-Page */}
       {section === 'templates' && (
-        <TemplatesStudio openCreateSignal={openCreateTemplateSignal} />
+        <TemplatesStudio
+          openCreateSignal={openCreateTemplateSignal}
+          onConsumeCreateSignal={onConsumeCreateTemplateSignal}
+        />
       )}
 
       {/* Property Owners & User Access (Super Admin assigns across all buildings; Owners see co-owners on active property) */}
@@ -1423,7 +1493,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                                 setError((err as Error).message || 'Could not reject request.');
                               }
                             }}
-                            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl text-amber-700 dark:text-amber-300 px-3 py-1.5 text-xs font-medium hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-amber-200 dark:border-amber-900/80 bg-amber-50/60 dark:bg-amber-950/30 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/50 transition-colors btn-press"
                           >
                             <UserX className="w-3.5 h-3.5" />
                             Reject
@@ -1432,15 +1502,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                             type="button"
                             onClick={() => setConfirmDeleteUserUid(u.uid)}
                             aria-label={`Delete ${u.email}`}
-                            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-900/80 bg-rose-50/70 dark:bg-rose-950/30 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 shadow-xs hover:bg-rose-100 dark:hover:bg-rose-950/50 transition-colors btn-press"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Delete
                           </button>
                         </div>
                       </div>
                       {confirmDeleteUserUid === u.uid && (
-                        <div className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 p-3 flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-xs text-red-700 dark:text-red-300">
+                        <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50/80 dark:bg-rose-950/30 p-3 flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-xs font-medium text-rose-800 dark:text-rose-200">
                             Permanently delete {u.displayName} from database?
                           </p>
                           <div className="flex items-center gap-2">
@@ -1448,7 +1519,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                               type="button"
                               disabled={deletingUserUid === u.uid}
                               onClick={() => setConfirmDeleteUserUid(null)}
-                              className="min-h-[34px] rounded-lg border border-slate-200 bg-white dark:bg-slate-900 px-3 py-1 text-xs"
+                              className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800 btn-press"
                             >
                               Cancel
                             </button>
@@ -1456,8 +1527,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                               type="button"
                               disabled={deletingUserUid === u.uid}
                               onClick={() => handleDeleteUser(u.uid, u.displayName)}
-                              className="min-h-[34px] rounded-lg bg-red-600 px-3 py-1 text-xs font-semibold text-white disabled:opacity-60"
+                              className="min-h-[34px] inline-flex items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-700 px-3 py-1 text-xs font-semibold text-white disabled:opacity-60 btn-press"
                             >
+                              <Trash2 className="w-3.5 h-3.5" />
                               {deletingUserUid === u.uid ? 'Deleting…' : 'Confirm Delete'}
                             </button>
                           </div>
@@ -1513,9 +1585,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                             type="button"
                             onClick={() => setConfirmDeleteUserUid(u.uid)}
                             aria-label={`Delete ${u.email}`}
-                            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-900/80 bg-rose-50/70 dark:bg-rose-950/30 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 shadow-xs hover:bg-rose-100 dark:hover:bg-rose-950/50 transition-colors btn-press"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Delete
                           </button>
                         </div>
                       </div>
@@ -1538,8 +1611,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                       </div>
 
                       {confirmDeleteUserUid === u.uid && (
-                        <div className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 p-3 flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-xs text-red-700 dark:text-red-300">
+                        <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50/80 dark:bg-rose-950/30 p-3 flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-xs font-medium text-rose-800 dark:text-rose-200">
                             Permanently delete {u.displayName} &amp; remove all building access?
                           </p>
                           <div className="flex items-center gap-2">
@@ -1547,7 +1620,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                               type="button"
                               disabled={deletingUserUid === u.uid}
                               onClick={() => setConfirmDeleteUserUid(null)}
-                              className="min-h-[34px] rounded-lg border border-slate-200 bg-white dark:bg-slate-900 px-3 py-1 text-xs"
+                              className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800 btn-press"
                             >
                               Cancel
                             </button>
@@ -1555,8 +1628,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                               type="button"
                               disabled={deletingUserUid === u.uid}
                               onClick={() => handleDeleteUser(u.uid, u.displayName)}
-                              className="min-h-[34px] rounded-lg bg-red-600 px-3 py-1 text-xs font-semibold text-white disabled:opacity-60"
+                              className="min-h-[34px] inline-flex items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-700 px-3 py-1 text-xs font-semibold text-white disabled:opacity-60 btn-press"
                             >
+                              <Trash2 className="w-3.5 h-3.5" />
                               {deletingUserUid === u.uid ? 'Deleting…' : 'Confirm Delete'}
                             </button>
                           </div>
@@ -1653,9 +1727,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                             }}
                             title={`Remove ${m.displayName} from ${building?.name}`}
                             aria-label={`Remove ${m.email} from ${building?.name}`}
-                            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-900/80 bg-rose-50/70 dark:bg-rose-950/30 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 shadow-xs hover:bg-rose-100 dark:hover:bg-rose-950/50 transition-colors btn-press"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Remove
                           </button>
                         )}
                       </div>
@@ -1699,15 +1774,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                             type="button"
                             onClick={() => setConfirmDeleteUserUid(u.uid)}
                             aria-label={`Delete ${u.email}`}
-                            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-900/80 bg-rose-50/70 dark:bg-rose-950/30 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 shadow-xs hover:bg-rose-100 dark:hover:bg-rose-950/50 transition-colors btn-press"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Delete
                           </button>
                         </div>
                       </div>
                       {confirmDeleteUserUid === u.uid && (
-                        <div className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 p-3 flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-xs text-red-700 dark:text-red-300">
+                        <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50/80 dark:bg-rose-950/30 p-3 flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-xs font-medium text-rose-800 dark:text-rose-200">
                             Permanently delete {u.displayName} from database?
                           </p>
                           <div className="flex items-center gap-2">
@@ -1715,7 +1791,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                               type="button"
                               disabled={deletingUserUid === u.uid}
                               onClick={() => setConfirmDeleteUserUid(null)}
-                              className="min-h-[34px] rounded-lg border border-slate-200 bg-white dark:bg-slate-900 px-3 py-1 text-xs"
+                              className="min-h-[34px] rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800 btn-press"
                             >
                               Cancel
                             </button>
@@ -1723,8 +1799,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                               type="button"
                               disabled={deletingUserUid === u.uid}
                               onClick={() => handleDeleteUser(u.uid, u.displayName)}
-                              className="min-h-[34px] rounded-lg bg-red-600 px-3 py-1 text-xs font-semibold text-white disabled:opacity-60"
+                              className="min-h-[34px] inline-flex items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-700 px-3 py-1 text-xs font-semibold text-white disabled:opacity-60 btn-press"
                             >
+                              <Trash2 className="w-3.5 h-3.5" />
                               {deletingUserUid === u.uid ? 'Deleting…' : 'Confirm Delete'}
                             </button>
                           </div>
@@ -1739,7 +1816,328 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         );
       })()}
 
-      {/* Backup & CSV Export (Activity Audit Log Removed as Requested) */}
+      {/* Premise Activity Log Sub-Page (Building Owners & Super Admin) */}
+      {section === 'activity' && isAdmin && (() => {
+        const effectiveBId = (isSuperAdmin && logBuildingId) ? logBuildingId : activeBuildingId;
+        const viewingActive = effectiveBId === activeBuildingId;
+        const sourceEvents = viewingActive ? auditEvents : customLogEvents || [];
+        const isLogBusy = viewingActive ? auditLoading : customLogLoading;
+        const inspectedBuilding = buildings.find((b) => b.id === effectiveBId) || building;
+
+        const targetCategoryLabel = (target: string) => {
+          switch (target) {
+            case 'agreement':
+              return 'Agreement';
+            case 'payment':
+              return 'Rent Payment';
+            case 'shop':
+              return 'Shop Unit';
+            case 'tenant':
+              return 'Tenant KYC';
+            case 'building':
+              return 'Building';
+            case 'owner':
+              return 'Owner Profile';
+            case 'defaults':
+              return 'Defaults';
+            case 'template':
+              return 'Template';
+            case 'member':
+            case 'access_request':
+              return 'Team & Access';
+            case 'backup':
+              return 'Backup / Reset';
+            default:
+              return target;
+          }
+        };
+
+        const actionBadgeClass = (action: string) => {
+          if (action === 'created') {
+            return 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900';
+          }
+          if (action === 'deleted' || action === 'rejected') {
+            return 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900';
+          }
+          if (action === 'approved' || action === 'restored') {
+            return 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900';
+          }
+          return 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-900';
+        };
+
+        const distinctActors = Array.from(
+          new Map(
+            sourceEvents
+              .filter((ev) => ev.whoEmail)
+              .map((ev) => [
+                ev.whoEmail,
+                { email: ev.whoEmail, label: ev.whoName ? `${ev.whoName} (${ev.whoEmail})` : ev.whoEmail },
+              ])
+          ).values()
+        ).sort((a, b) => a.label.localeCompare(b.label));
+
+        const nowMs = Date.now();
+        const startOfToday = new Date();
+        startOfToday.setHours(0, 0, 0, 0);
+        const startTodayMs = startOfToday.getTime();
+
+        const needle = logSearch.trim().toLowerCase();
+        const filteredEvents = sourceEvents.filter((ev) => {
+          if (logTargetFilter !== 'all') {
+            if (logTargetFilter === 'property') {
+              if (ev.target !== 'building' && ev.target !== 'owner' && ev.target !== 'defaults') return false;
+            } else if (ev.target !== logTargetFilter) {
+              return false;
+            }
+          }
+          if (logActionFilter !== 'all' && ev.action !== logActionFilter) return false;
+          if (logActorFilter !== 'all' && ev.whoEmail !== logActorFilter) return false;
+          if (logPeriodFilter !== 'all') {
+            const evMs = ev.at?.toMillis?.() ?? 0;
+            if (!evMs) return false;
+            if (logPeriodFilter === 'today' && evMs < startTodayMs) return false;
+            if (logPeriodFilter === '7d' && evMs < nowMs - 7 * 86400000) return false;
+            if (logPeriodFilter === '30d' && evMs < nowMs - 30 * 86400000) return false;
+          }
+          if (needle) {
+            const hay = `${ev.targetLabel || ''} ${ev.summary || ''} ${ev.whoName || ''} ${ev.whoEmail} ${ev.target} ${ev.action}`.toLowerCase();
+            if (!hay.includes(needle)) return false;
+          }
+          return true;
+        });
+
+        const hasActiveLogFilter =
+          Boolean(needle) ||
+          logTargetFilter !== 'all' ||
+          logActionFilter !== 'all' ||
+          logActorFilter !== 'all' ||
+          logPeriodFilter !== 'all';
+
+        return (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-4 shadow-sm">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold flex items-center gap-2">
+                    <History className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                    {t('activityLog')}
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Every rent, agreement, shop, tenant &amp; building change recorded in {inspectedBuilding?.name || 'this premise'}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {isSuperAdmin && buildings.length > 1 && (
+                    <select
+                      aria-label="Inspect building activity log"
+                      value={effectiveBId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setLogBuildingId(nextId);
+                        void loadCustomLog(nextId);
+                      }}
+                      className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs font-semibold"
+                    >
+                      {buildings.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isLogBusy}
+                    onClick={async () => {
+                      setCustomLogLoading(true);
+                      try {
+                        const list = await fetchBuildingAuditEvents(effectiveBId);
+                        if (!viewingActive) {
+                          setCustomLogEvents(list);
+                        }
+                        flash('Activity log refreshed.');
+                      } catch (err) {
+                        setError((err as Error).message || 'Could not refresh activity log.');
+                      } finally {
+                        setCustomLogLoading(false);
+                      }
+                    }}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-slate-800 disabled:opacity-60 btn-press"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isLogBusy ? 'animate-spin' : ''}`} />
+                    Refresh
+                  </button>
+                </div>
+              </div>
+
+              {/* Search & Filter Controls */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                <div className="sm:col-span-2 lg:col-span-2 relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    placeholder="Search tenant, shop #, rent, or user…"
+                    value={logSearch}
+                    onChange={(e) => setLogSearch(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 pl-9 pr-3 py-2 text-xs sm:text-sm"
+                  />
+                </div>
+
+                <select
+                  aria-label="Filter by what changed"
+                  value={logTargetFilter}
+                  onChange={(e) => setLogTargetFilter(e.target.value)}
+                  className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-medium"
+                >
+                  <option value="all">What Changed: All</option>
+                  <option value="agreement">Agreements &amp; Rent</option>
+                  <option value="payment">Monthly Payments</option>
+                  <option value="shop">Shop Units</option>
+                  <option value="tenant">Tenants &amp; KYC</option>
+                  <option value="property">Building / Owner / Defaults</option>
+                  <option value="template">Legal Templates</option>
+                  <option value="member">Team &amp; Access</option>
+                  <option value="backup">Backup / Reset</option>
+                </select>
+
+                <select
+                  aria-label="Filter by action"
+                  value={logActionFilter}
+                  onChange={(e) => setLogActionFilter(e.target.value)}
+                  className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-medium"
+                >
+                  <option value="all">Action: All</option>
+                  <option value="created">Created / Added</option>
+                  <option value="updated">Updated / Edited</option>
+                  <option value="deleted">Deleted</option>
+                  <option value="approved">Approved</option>
+                  <option value="restored">Restored</option>
+                </select>
+
+                <select
+                  aria-label="Filter by time period"
+                  value={logPeriodFilter}
+                  onChange={(e) => setLogPeriodFilter(e.target.value as 'all' | 'today' | '7d' | '30d')}
+                  className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-medium"
+                >
+                  <option value="all">Period: All Time</option>
+                  <option value="today">Today</option>
+                  <option value="7d">Last 7 Days</option>
+                  <option value="30d">Last 30 Days</option>
+                </select>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Filter by user"
+                    value={logActorFilter}
+                    onChange={(e) => setLogActorFilter(e.target.value)}
+                    className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs font-medium max-w-xs"
+                  >
+                    <option value="all">Changed By: Anyone ({distinctActors.length})</option>
+                    {distinctActors.map((actor) => (
+                      <option key={actor.email} value={actor.email}>
+                        {actor.label}
+                      </option>
+                    ))}
+                  </select>
+                  {hasActiveLogFilter && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLogSearch('');
+                        setLogTargetFilter('all');
+                        setLogActionFilter('all');
+                        setLogActorFilter('all');
+                        setLogPeriodFilter('all');
+                      }}
+                      className="min-h-[36px] px-3 py-1 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      Clear Filters
+                    </button>
+                  )}
+                </div>
+                <span className="text-slate-500 dark:text-slate-400 font-mono-num">
+                  Showing {filteredEvents.length} of {sourceEvents.length} event{sourceEvents.length === 1 ? '' : 's'}
+                </span>
+              </div>
+            </div>
+
+            {isLogBusy ? (
+              <div className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500">
+                Loading activity history…
+              </div>
+            ) : filteredEvents.length === 0 ? (
+              <div className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center space-y-2">
+                <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                  {sourceEvents.length === 0 ? 'No recorded changes yet' : 'No matching activity entries'}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {sourceEvents.length === 0
+                    ? 'New updates to shops, tenants, rents, agreements, templates, and team access will appear here automatically.'
+                    : 'Try clearing or widening your search and filter criteria.'}
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 shadow-sm overflow-hidden">
+                {filteredEvents.map((ev) => {
+                  const when = ev.at?.toDate ? ev.at.toDate() : null;
+                  const whenLabel = when
+                    ? when.toLocaleString(undefined, {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : 'Just now';
+
+                  return (
+                    <div key={ev.id} className="p-4 sm:px-5 space-y-1.5 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-semibold uppercase tracking-wide ${actionBadgeClass(ev.action)}`}
+                          >
+                            {ev.action}
+                          </span>
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px] font-medium">
+                            {targetCategoryLabel(ev.target)}
+                          </span>
+                          {ev.targetLabel && (
+                            <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {ev.targetLabel}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-num shrink-0">
+                          {whenLabel}
+                        </span>
+                      </div>
+
+                      {ev.summary && (
+                        <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                          {ev.summary}
+                        </p>
+                      )}
+
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        By <strong className="font-medium text-slate-700 dark:text-slate-200">{ev.whoName || ev.whoEmail}</strong>
+                        {ev.whoName && ev.whoEmail ? ` (${ev.whoEmail})` : ''}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* Backup & CSV Export */}
       {section === 'backup' && (
         <div className="space-y-6">
           <div className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
@@ -1793,7 +2191,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => setConfirmReset(true)}
-                  className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-red-300 dark:border-red-800 px-4 py-2 text-sm font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-rose-200 dark:border-rose-900/80 bg-rose-50/70 dark:bg-rose-950/30 px-4 py-2 text-sm font-semibold text-rose-700 dark:text-rose-300 shadow-xs hover:bg-rose-100 dark:hover:bg-rose-950/50 hover:border-rose-300 dark:hover:border-rose-800 transition-colors btn-press"
                 >
                   <Trash2 className="w-4 h-4" />
                   Clear Building Data
@@ -1815,15 +2213,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                         setResetting(false);
                       }
                     }}
-                    className="min-h-[44px] rounded-xl bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 px-4 py-2 text-sm font-semibold text-white shadow-xs disabled:opacity-60 btn-press"
                   >
+                    <Trash2 className="w-4 h-4" />
                     {resetting ? 'Clearing…' : 'Yes, Delete Everything'}
                   </button>
                   <button
                     type="button"
                     disabled={resetting}
                     onClick={() => setConfirmReset(false)}
-                    className="min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2 text-sm font-medium"
+                    className="min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2 text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-800 btn-press"
                   >
                     Cancel
                   </button>
@@ -1950,15 +2349,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                     {t('rentLeadDays')}
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     disabled={!remSettings.enabled}
-                    min={0}
-                    max={14}
+                    emptyWhenZero={false}
+                    maxValue={14}
+                    placeholder="e.g. 3"
                     value={remSettings.rentLeadDays}
-                    onChange={(e) => {
-                      const val = Math.max(0, Math.min(14, Number(e.target.value) || 0));
-                      void updateReminders({ rentLeadDays: val });
+                    onValueChange={(val) => {
+                      const clamped = Math.max(0, Math.min(14, Math.round(val)));
+                      void updateReminders({ rentLeadDays: clamped });
                     }}
                     className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
                   />
@@ -1968,15 +2367,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                     {t('expiryLeadDays')}
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     disabled={!remSettings.enabled}
-                    min={1}
-                    max={90}
+                    maxValue={90}
+                    placeholder="e.g. 30"
                     value={remSettings.expiryLeadDays}
-                    onChange={(e) => {
-                      const val = Math.max(1, Math.min(90, Number(e.target.value) || 30));
-                      void updateReminders({ expiryLeadDays: val });
+                    onValueChange={(val) => {
+                      const clamped = Math.max(1, Math.min(90, Math.round(val || 30)));
+                      void updateReminders({ expiryLeadDays: clamped });
                     }}
                     className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
                   />
@@ -2532,13 +2930,12 @@ export const CreateBuildingModal: React.FC<CreateBuildingModalProps> = ({
           <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
             Floors (1–100) *
           </label>
-          <input
-            type="number"
+          <NumericInput
             required
-            min={1}
-            max={100}
+            maxValue={100}
+            placeholder="e.g. 2"
             value={floors}
-            onChange={(e) => setFloors(Number(e.target.value))}
+            onValueChange={setFloors}
             className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono-num"
           />
         </div>
@@ -2549,6 +2946,7 @@ export const CreateBuildingModal: React.FC<CreateBuildingModalProps> = ({
           <input
             type="text"
             required
+            placeholder="e.g. Secunderabad"
             value={city}
             onChange={(e) => setCity(e.target.value)}
             className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"

@@ -18,6 +18,7 @@ import { useData } from '../contexts/DataContext';
 import { useI18n } from '../contexts/I18nContext';
 import { KeysEmptyArt } from '../components/Illustrations';
 import { ModalShell } from '../components/ModalShell';
+import { NumericInput } from '../components/NumericInput';
 import { LIMITS, type Agreement, type Shop, type ShopStatus } from '../types';
 import { computeShopStatus, formatDateDisplay, formatINR } from '../utils/indianFormat';
 import { getMissingShopFields, getShopFieldErrors } from '../utils/validation';
@@ -36,6 +37,7 @@ interface PremiseScreenProps {
   onEditAgreement: (agreement: Agreement) => void;
   onRenewAgreement: (agreement: Agreement) => void;
   openCreateSignal?: number;
+  onConsumeCreateSignal?: () => void;
 }
 
 const emptyShopForm = (): Omit<
@@ -43,13 +45,13 @@ const emptyShopForm = (): Omit<
   'id' | 'buildingId' | 'createdBy' | 'updatedBy' | 'createdAt' | 'updatedAt'
 > => ({
   number: '',
-  floor: 'Ground Floor',
+  floor: '',
   municipalNo: '',
-  areaSqft: 250,
+  areaSqft: 0,
   locality: '',
   boundaries: { n: '', s: '', e: '', w: '' },
-  defaultRent: 15000,
-  defaultDeposit: 90000,
+  defaultRent: 0,
+  defaultDeposit: 0,
 });
 
 export const PremiseScreen: React.FC<PremiseScreenProps> = ({
@@ -60,6 +62,7 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
   onEditAgreement,
   onRenewAgreement,
   openCreateSignal = 0,
+  onConsumeCreateSignal,
 }) => {
   const { isAdmin } = useAuth();
   const { building, shops, agreements, tenants, saveShop, deleteShop } = useData();
@@ -90,8 +93,9 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
   useEffect(() => {
     if (openCreateSignal > 0) {
       openCreate();
+      onConsumeCreateSignal?.();
     }
-  }, [openCreateSignal]);
+  }, [openCreateSignal, onConsumeCreateSignal]);
 
   const openEdit = (shop: Shop) => {
     setEditingShop(shop);
@@ -333,8 +337,8 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
         {isAdmin && (
           <div className="space-y-2">
             {confirmDeleteId === shop.id ? (
-              <div className="rounded-2xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 p-4 flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm text-red-700 dark:text-red-300">
+              <div className="rounded-2xl border border-rose-200 dark:border-rose-900 bg-rose-50/80 dark:bg-rose-950/30 p-4 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm font-medium text-rose-800 dark:text-rose-200">
                   Delete Shop {shop.number} and any linked agreements? This cannot be undone.
                 </p>
                 <div className="flex items-center gap-2">
@@ -345,7 +349,7 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
                       setConfirmDeleteId(null);
                       setDeleteError('');
                     }}
-                    className="min-h-[40px] rounded-xl border border-slate-200 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium"
+                    className="min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-1.5 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800 btn-press"
                   >
                     Cancel
                   </button>
@@ -366,8 +370,9 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
                         setDeleting(false);
                       }
                     }}
-                    className="min-h-[40px] rounded-xl bg-red-600 px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-60"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 px-4 py-1.5 text-xs font-semibold text-white shadow-xs disabled:opacity-60 btn-press"
                   >
+                    <Trash2 className="w-3.5 h-3.5" />
                     {deleting ? 'Deleting…' : 'Confirm Delete'}
                   </button>
                 </div>
@@ -379,13 +384,13 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
                   setDeleteError('');
                   setConfirmDeleteId(shop.id);
                 }}
-                className="min-h-[44px] inline-flex items-center gap-2 text-sm text-red-600 dark:text-red-400 hover:underline"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-rose-200 dark:border-rose-900/80 bg-rose-50/70 dark:bg-rose-950/30 px-4 py-2 text-sm font-semibold text-rose-700 dark:text-rose-300 shadow-xs hover:bg-rose-100 dark:hover:bg-rose-950/50 hover:border-rose-300 dark:hover:border-rose-800 transition-colors btn-press"
               >
                 <Trash2 className="w-4 h-4" />
                 Delete Shop
               </button>
             )}
-            {deleteError && <p className="text-xs text-red-600 dark:text-red-400">{deleteError}</p>}
+            {deleteError && <p className="text-xs text-rose-600 dark:text-rose-400 animate-shake">{deleteError}</p>}
           </div>
         )}
 
@@ -407,7 +412,7 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
   const listFiltered = enriched.filter((item) => listFilter === 'all' || item.status === listFilter);
 
   return (
-    <div className="space-y-4 animate-page-enter">
+    <div className="space-y-4">
       {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -418,14 +423,22 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-white dark:bg-slate-900 border border-indigo-100 dark:border-slate-800 shadow-sm">
+          <div className="relative grid grid-cols-2 p-1 rounded-xl bg-white dark:bg-slate-900 border border-indigo-100 dark:border-slate-800 shadow-sm">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1 bottom-1 left-1 z-0 rounded-lg bg-indigo-900 dark:bg-indigo-500 shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+              style={{
+                width: 'calc((100% - 8px) / 2)',
+                transform: `translate3d(${mode === 'list' ? 100 : 0}%, 0, 0)`,
+              }}
+            />
             <button
               type="button"
               onClick={() => setMode('3d')}
-              className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              className={`relative z-10 min-h-[38px] px-3 py-1.5 rounded-lg text-xs inline-flex items-center justify-center gap-1.5 transition-all duration-150 btn-press ${
                 mode === '3d'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300'
+                  ? 'text-white font-semibold'
+                  : 'font-medium text-slate-600 dark:text-slate-300 hover:font-semibold hover:text-indigo-800 dark:hover:text-indigo-200'
               }`}
             >
               <Cuboid className="w-3.5 h-3.5" />
@@ -434,10 +447,10 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
             <button
               type="button"
               onClick={() => setMode('list')}
-              className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              className={`relative z-10 min-h-[38px] px-3 py-1.5 rounded-lg text-xs inline-flex items-center justify-center gap-1.5 transition-all duration-150 btn-press ${
                 mode === 'list'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300'
+                  ? 'text-white font-semibold'
+                  : 'font-medium text-slate-600 dark:text-slate-300 hover:font-semibold hover:text-indigo-800 dark:hover:text-indigo-200'
               }`}
             >
               <List className="w-3.5 h-3.5" />
@@ -477,7 +490,7 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
           </button>
         </div>
       ) : mode === '3d' ? (
-        <div className="space-y-3">
+        <div key="premise-3d" className="space-y-3 animate-page-flow-prev">
           {/* Floor Layer Selector */}
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 pr-1 shrink-0">
@@ -487,10 +500,10 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
             <button
               type="button"
               onClick={() => setFloorLayer('all')}
-              className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-semibold whitespace-nowrap border transition-colors ${
+              className={`min-h-[36px] px-3 py-1 rounded-xl text-xs whitespace-nowrap border transition-all duration-200 btn-press ${
                 floorLayer === 'all'
-                  ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
-                  : 'border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                  ? 'border-indigo-900 dark:border-indigo-500 bg-indigo-900 dark:bg-indigo-500 text-white font-semibold shadow-sm'
+                  : 'border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 font-medium text-slate-600 dark:text-slate-300 hover:font-semibold hover:bg-indigo-50/70 dark:hover:bg-slate-800/70'
               }`}
             >
               All Floors
@@ -498,10 +511,10 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
             <button
               type="button"
               onClick={() => setFloorLayer('exploded')}
-              className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-semibold whitespace-nowrap border transition-colors ${
+              className={`min-h-[36px] px-3 py-1 rounded-xl text-xs whitespace-nowrap border transition-all duration-200 btn-press ${
                 floorLayer === 'exploded'
-                  ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
-                  : 'border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                  ? 'border-indigo-900 dark:border-indigo-500 bg-indigo-900 dark:bg-indigo-500 text-white font-semibold shadow-sm'
+                  : 'border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 font-medium text-slate-600 dark:text-slate-300 hover:font-semibold hover:bg-indigo-50/70 dark:hover:bg-slate-800/70'
               }`}
             >
               Exploded Stack
@@ -511,10 +524,10 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
                 key={fl.label}
                 type="button"
                 onClick={() => setFloorLayer(fl.label)}
-                className={`min-h-[36px] px-3 py-1 rounded-xl text-xs font-semibold whitespace-nowrap border transition-colors ${
+                className={`min-h-[36px] px-3 py-1 rounded-xl text-xs whitespace-nowrap border transition-all duration-200 btn-press ${
                   floorLayer === fl.label
-                    ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
-                    : 'border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+                    ? 'border-indigo-900 dark:border-indigo-500 bg-indigo-900 dark:bg-indigo-500 text-white font-semibold shadow-sm'
+                    : 'border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 font-medium text-slate-600 dark:text-slate-300 hover:font-semibold hover:bg-indigo-50/70 dark:hover:bg-slate-800/70'
                 }`}
               >
                 {fl.label} ({fl.count})
@@ -541,17 +554,25 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
           />
         </div>
       ) : (
-        <div className="space-y-3">
-          <div className="grid grid-cols-4 gap-1.5 p-1 rounded-xl bg-white dark:bg-slate-900 border border-indigo-100 dark:border-slate-800">
+        <div key="premise-list" className="space-y-3 animate-page-flow-next">
+          <div className="relative grid grid-cols-4 p-1 rounded-xl bg-white dark:bg-slate-900 border border-indigo-100 dark:border-slate-800 shadow-sm">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1 bottom-1 left-1 z-0 rounded-lg bg-indigo-900 dark:bg-indigo-500 shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+              style={{
+                width: 'calc((100% - 8px) / 4)',
+                transform: `translate3d(${(['all', 'occupied', 'expiring', 'vacant'] as const).indexOf(listFilter) * 100}%, 0, 0)`,
+              }}
+            />
             {(['all', 'occupied', 'expiring', 'vacant'] as const).map((tab) => (
               <button
                 key={tab}
                 type="button"
                 onClick={() => setListFilter(tab)}
-                className={`min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-semibold capitalize transition-colors ${
+                className={`relative z-10 min-h-[38px] px-2 py-1.5 rounded-lg text-xs capitalize transition-all duration-150 btn-press ${
                   listFilter === tab
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-600 dark:text-slate-300'
+                    ? 'text-white font-semibold'
+                    : 'font-medium text-slate-600 dark:text-slate-300 hover:font-semibold hover:text-indigo-800 dark:hover:text-indigo-200'
                 }`}
               >
                 {tab}
@@ -559,7 +580,7 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
             ))}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div key={listFilter} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 animate-page-enter">
             {listFiltered.map(({ shop, status, currentAgreement, tenant }, idx) => (
               <button
                 key={shop.id}
@@ -765,8 +786,8 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
             {isAdmin && (
               <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
                 {confirmDeleteId === selectedEntry.shop.id ? (
-                  <div className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 p-3 flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs text-red-700 dark:text-red-300">
+                  <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50/80 dark:bg-rose-950/30 p-3 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-medium text-rose-800 dark:text-rose-200">
                       Delete Shop {selectedEntry.shop.number} &amp; linked records?
                     </p>
                     <div className="flex items-center gap-2">
@@ -777,7 +798,7 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
                           setConfirmDeleteId(null);
                           setDeleteError('');
                         }}
-                        className="min-h-[36px] rounded-lg border border-slate-200 bg-white dark:bg-slate-900 px-3 py-1 text-xs font-medium"
+                        className="min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800 btn-press"
                       >
                         Cancel
                       </button>
@@ -797,8 +818,9 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
                             setDeleting(false);
                           }
                         }}
-                        className="min-h-[36px] rounded-lg bg-red-600 px-3 py-1 text-xs font-semibold text-white disabled:opacity-60"
+                        className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 px-3 py-1 text-xs font-semibold text-white shadow-xs disabled:opacity-60 btn-press"
                       >
+                        <Trash2 className="w-3.5 h-3.5" />
                         {deleting ? 'Deleting…' : 'Confirm'}
                       </button>
                     </div>
@@ -810,13 +832,13 @@ export const PremiseScreen: React.FC<PremiseScreenProps> = ({
                       setDeleteError('');
                       setConfirmDeleteId(selectedEntry.shop.id);
                     }}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
+                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-900/80 bg-rose-50/70 dark:bg-rose-950/30 px-3.5 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 shadow-xs hover:bg-rose-100 dark:hover:bg-rose-950/50 hover:border-rose-300 dark:hover:border-rose-800 transition-colors btn-press"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Delete Shop
                   </button>
                 )}
-                {deleteError && <p className="text-xs text-red-600 dark:text-red-400">{deleteError}</p>}
+                {deleteError && <p className="text-xs text-rose-600 dark:text-rose-400 animate-shake">{deleteError}</p>}
               </div>
             )}
           </div>
@@ -863,6 +885,7 @@ export const ShopFormModal: React.FC<ShopFormModalProps> = ({
 }) => {
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitted, setSubmitted] = useState(false);
+  const [submitCount, setSubmitCount] = useState(0);
   const fieldErrors = getShopFieldErrors(form);
 
   const showErr = (key: string) =>
@@ -905,6 +928,7 @@ export const ShopFormModal: React.FC<ShopFormModalProps> = ({
         id="shop-form"
         onSubmit={(e) => {
           setSubmitted(true);
+          setSubmitCount((c) => c + 1);
           onSubmit(e);
         }}
         noValidate
@@ -926,7 +950,7 @@ export const ShopFormModal: React.FC<ShopFormModalProps> = ({
                 placeholder="e.g. G-12"
                 className={inputCls('number')}
               />
-              {showErr('number') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showErr('number')}</p>}
+              {showErr('number') && <p key={`num-${submitCount}`} className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showErr('number')}</p>}
             </div>
             <div className="space-y-1">
               <label htmlFor="shop-floor" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
@@ -941,7 +965,7 @@ export const ShopFormModal: React.FC<ShopFormModalProps> = ({
                 value={form.floor}
                 onBlur={() => markTouched('floor')}
                 onChange={(e) => setForm((f) => ({ ...f, floor: e.target.value }))}
-                placeholder="Ground Floor"
+                placeholder="e.g. Ground Floor"
                 className={inputCls('floor')}
               />
               <datalist id="shop-floor-suggestions">
@@ -951,7 +975,7 @@ export const ShopFormModal: React.FC<ShopFormModalProps> = ({
                 <option value="Third Floor" />
                 <option value="Basement" />
               </datalist>
-              {showErr('floor') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showErr('floor')}</p>}
+              {showErr('floor') && <p key={`flr-${submitCount}`} className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showErr('floor')}</p>}
             </div>
           </div>
 
@@ -968,26 +992,26 @@ export const ShopFormModal: React.FC<ShopFormModalProps> = ({
                 value={form.municipalNo}
                 onBlur={() => markTouched('municipalNo')}
                 onChange={(e) => setForm((f) => ({ ...f, municipalNo: e.target.value }))}
-                placeholder="e.g. 6-3-1090/A/12"
+                placeholder="e.g. 5-2-288"
                 className={inputCls('municipalNo')}
               />
-              {showErr('municipalNo') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showErr('municipalNo')}</p>}
+              {showErr('municipalNo') && <p key={`mun-${submitCount}`} className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showErr('municipalNo')}</p>}
             </div>
             <div className="space-y-1">
               <label htmlFor="shop-area" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                 Built-up Area (sq.ft.) *
               </label>
-              <input
+              <NumericInput
                 id="shop-area"
-                type="number"
                 required
-                min={1}
-                value={form.areaSqft || ''}
+                maxValue={1000000}
+                value={form.areaSqft}
                 onBlur={() => markTouched('areaSqft')}
-                onChange={(e) => setForm((f) => ({ ...f, areaSqft: Number(e.target.value) }))}
+                onValueChange={(val) => setForm((f) => ({ ...f, areaSqft: val }))}
+                placeholder="e.g. 150"
                 className={inputCls('areaSqft', 'font-mono-num')}
               />
-              {showErr('areaSqft') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showErr('areaSqft')}</p>}
+              {showErr('areaSqft') && <p key={`area-${submitCount}`} className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showErr('areaSqft')}</p>}
             </div>
           </div>
 
@@ -1006,10 +1030,10 @@ export const ShopFormModal: React.FC<ShopFormModalProps> = ({
               value={form.locality}
               onBlur={() => markTouched('locality')}
               onChange={(e) => setForm((f) => ({ ...f, locality: e.target.value }))}
-              placeholder="e.g. Somajiguda Main Road"
+              placeholder="e.g. Hyderbasti"
               className={inputCls('locality')}
             />
-            {showErr('locality') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showErr('locality')}</p>}
+            {showErr('locality') && <p key={`loc-${submitCount}`} className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showErr('locality')}</p>}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -1017,33 +1041,31 @@ export const ShopFormModal: React.FC<ShopFormModalProps> = ({
               <label htmlFor="shop-rent" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                 Default Monthly Rent (₹) *
               </label>
-              <input
+              <NumericInput
                 id="shop-rent"
-                type="number"
                 required
-                min={1}
-                value={form.defaultRent || ''}
+                value={form.defaultRent}
                 onBlur={() => markTouched('defaultRent')}
-                onChange={(e) => setForm((f) => ({ ...f, defaultRent: Number(e.target.value) }))}
+                onValueChange={(val) => setForm((f) => ({ ...f, defaultRent: val }))}
+                placeholder="e.g. 3000"
                 className={inputCls('defaultRent', 'font-mono-num')}
               />
-              {showErr('defaultRent') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showErr('defaultRent')}</p>}
+              {showErr('defaultRent') && <p key={`rent-${submitCount}`} className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showErr('defaultRent')}</p>}
             </div>
             <div className="space-y-1">
               <label htmlFor="shop-dep" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                 Default Security Deposit (₹) *
               </label>
-              <input
+              <NumericInput
                 id="shop-dep"
-                type="number"
                 required
-                min={1}
-                value={form.defaultDeposit || ''}
+                value={form.defaultDeposit}
                 onBlur={() => markTouched('defaultDeposit')}
-                onChange={(e) => setForm((f) => ({ ...f, defaultDeposit: Number(e.target.value) }))}
+                onValueChange={(val) => setForm((f) => ({ ...f, defaultDeposit: val }))}
+                placeholder="e.g. 50000"
                 className={inputCls('defaultDeposit', 'font-mono-num')}
               />
-              {showErr('defaultDeposit') && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showErr('defaultDeposit')}</p>}
+              {showErr('defaultDeposit') && <p key={`dep-${submitCount}`} className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showErr('defaultDeposit')}</p>}
             </div>
           </div>
 
@@ -1076,14 +1098,14 @@ export const ShopFormModal: React.FC<ShopFormModalProps> = ({
                     }
                     className={inputCls(dir)}
                   />
-                  {showErr(dir) && <p className="text-[11px] text-rose-600 dark:text-rose-400 animate-banner-in">{showErr(dir)}</p>}
+                  {showErr(dir) && <p key={`${dir}-${submitCount}`} className="text-[11px] text-rose-600 dark:text-rose-400 animate-shake">{showErr(dir)}</p>}
                 </div>
               ))}
             </div>
           </div>
 
           {error && (
-            <p className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-xl p-2.5 animate-shake">
+            <p key={`shop-err-${submitCount}`} className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-xl p-2.5 animate-shake">
               {error}
             </p>
           )}
